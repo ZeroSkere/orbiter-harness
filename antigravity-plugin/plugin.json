@@ -1,0 +1,10 @@
+{
+  "name": "orbiter-harness",
+  "version": "0.1.0",
+  "description": "100% Rust multi-subscription agent orchestrator and harness optimized for Antigravity.",
+  "author": "ZeroSkere",
+  "mcpServers": "./mcp_config.json",
+  "skills": [
+    "./skills/orbiter-harness/SKILL.md"
+  ]
+}

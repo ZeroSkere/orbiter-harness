@@ -1,0 +1,15 @@
+# Example Orbiter Harness parallel swarm file
+# Run with: orbiter-harness swarm examples/swarm.toml --worktrees
+
+use_worktrees = true
+recipe = "rust-verify"
+
+[[tasks]]
+title = "Add unit tests for router"
+role = "coder"
+prompt = "Add unit tests covering least-loaded and round-robin routing edge cases."
+
+[[tasks]]
+title = "Audit CLI help and docs"
+role = "reviewer"
+prompt = "Review CLI flags and verify README examples match actual subcommands."

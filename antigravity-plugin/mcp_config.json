@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "orbiter-harness": {
+      "command": "orbiter-harness",
+      "args": ["mcp"]
+    }
+  }
+}

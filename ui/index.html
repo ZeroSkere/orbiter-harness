@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content =
+        localStorage.getItem("color-scheme") ?? "light dark";
+    } catch {}
+  </script>
+  <title>Orbiter Harness — Antigravity Agent Orchestrator</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail" aria-label="Primary navigation">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <div class="brand-name">ORBITER</div>
+          <div class="brand-sub">HARNESS · RUST</div>
+        </div>
+      </div>
+
+      <nav class="nav" role="tablist" aria-label="Views">
+        <button class="nav-item" role="tab" aria-selected="true" data-view="mission">
+          <span>Mission</span>
+          <span class="badge mono" id="nav-runs-count">0</span>
+        </button>
+        <button class="nav-item" role="tab" aria-selected="false" data-view="subscriptions">
+          <span>Subscriptions</span>
+          <span class="badge mono" id="nav-subs-count">0</span>
+        </button>
+        <button class="nav-item" role="tab" aria-selected="false" data-view="worktrees">
+          <span>Worktrees</span>
+          <span class="badge mono" id="nav-wt-count">0</span>
+        </button>
+        <button class="nav-item" role="tab" aria-selected="false" data-view="recipes">
+          <span>Recipes</span>
+          <span class="badge mono" id="nav-rec-count">0</span>
+        </button>
+      </nav>
+
+      <section class="rail-footer" aria-label="Environment telemetry">
+        <div class="telemetry-row">
+          <span class="label">Routing</span>
+          <span class="mono" id="rail-routing">role-based</span>
+        </div>
+        <div class="telemetry-row">
+          <span class="label">Antigravity LS</span>
+          <span class="mono" id="rail-ls">checking…</span>
+        </div>
+        <div class="telemetry-row">
+          <span class="label">Orbiter CUA</span>
+          <span class="mono" id="rail-orbiter">checking…</span>
+        </div>
+        <div class="telemetry-row">
+          <span class="label">SSE Stream</span>
+          <span class="mono" id="rail-sse">connecting</span>
+        </div>
+      </section>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="view-title">Mission</h1>
+          <span class="repo-chip mono" id="active-repo" title="Active repository">.</span>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn primary" id="btn-new-run" title="New task (N)">+ New Run</button>
+          <button class="btn" id="btn-add-sub" title="Add subscription (S)">+ Subscription</button>
+          <button class="btn danger" id="btn-abort-all" title="Abort all running tasks (Esc × 2)">Abort All</button>
+          <button class="btn icon-btn" popovertarget="settings-popover" aria-label="Settings and theme" title="Settings">
+            ⚙
+          </button>
+        </div>
+      </header>
+
+      <!-- Secondary controls tucked cleanly into native Popover -->
+      <div id="settings-popover" popover="auto" class="popover-panel" aria-label="Harness settings">
+        <div class="popover-title">Preferences</div>
+        <div class="field-inline">
+          <label for="routing-select">Pool routing</label>
+          <select id="routing-select">
+            <option value="role-based">Role-based</option>
+            <option value="failover">Priority failover</option>
+            <option value="least-loaded">Least loaded</option>
+            <option value="round-robin">Round robin</option>
+          </select>
+        </div>
+        <fieldset class="theme-fieldset">
+          <legend>Color scheme</legend>
+          <div class="segmented" role="radiogroup" aria-label="Color scheme">
+            <button type="button" data-theme="system">System</button>
+            <button type="button" data-theme="light">Light</button>
+            <button type="button" data-theme="dark">Dark</button>
+          </div>
+        </fieldset>
+        <div class="popover-foot">
+          <button type="button" class="btn small" id="btn-health-check">Test Pool</button>
+          <button type="button" class="btn small" id="btn-refresh">Refresh</button>
+        </div>
+      </div>
+
+      <!-- VIEW: MISSION -->
+      <section class="view" data-view-panel="mission">
+        <div class="toolbar">
+          <input type="search" id="run-filter" placeholder="Filter runs by title, role, subscription… (/)" aria-label="Filter runs">
+          <div class="summary-strip mono" id="mission-summary">0 active · 0 total · 0 tok</div>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="runs-caption" class="table-wrapper">
+          <table class="data-table runs-table">
+            <caption id="runs-caption" class="sr-only">Agent orchestration runs</caption>
+            <thead>
+              <tr>
+                <th scope="col">Task</th>
+                <th scope="col">Status</th>
+                <th scope="col">Subscription</th>
+                <th scope="col">Role / Model</th>
+                <th scope="col">Branch</th>
+                <th scope="col">Gate</th>
+                <th scope="col">Tokens / Time</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="runs-tbody"></tbody>
+          </table>
+        </div>
+
+        <details class="live-feed" open>
+          <summary>Live Event Stream <span class="mono muted" id="event-count">(0)</span></summary>
+          <div class="feed-list mono" id="event-feed" role="log" aria-live="polite"></div>
+        </details>
+      </section>
+
+      <!-- VIEW: SUBSCRIPTIONS -->
+      <section class="view" data-view-panel="subscriptions" hidden>
+        <div class="toolbar">
+          <p class="muted">Combine multiple Antigravity accounts (`agy-profile`), local Antigravity LS, Gemini/OpenAI/Anthropic BYOK keys, and CLI agents with automatic 429 failover.</p>
+          <button class="btn" id="btn-test-all-subs">Health Check All</button>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="subs-caption" class="table-wrapper">
+          <table class="data-table subs-table">
+            <caption id="subs-caption" class="sr-only">Configured subscription profiles</caption>
+            <thead>
+              <tr>
+                <th scope="col">Profile</th>
+                <th scope="col">Status</th>
+                <th scope="col">Provider</th>
+                <th scope="col">Model</th>
+                <th scope="col">Roles</th>
+                <th scope="col">Load</th>
+                <th scope="col">Tokens / Cost</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="subs-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW: WORKTREES -->
+      <section class="view" data-view-panel="worktrees" hidden>
+        <div class="toolbar">
+          <p class="muted">Isolated git worktrees created for parallel swarm workers. Inspect diffs, merge clean branches, or prune.</p>
+          <button class="btn" id="btn-refresh-wt">Refresh Worktrees</button>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="wt-caption" class="table-wrapper">
+          <table class="data-table wt-table">
+            <caption id="wt-caption" class="sr-only">Git worktrees</caption>
+            <thead>
+              <tr>
+                <th scope="col">Branch</th>
+                <th scope="col">Head</th>
+                <th scope="col">Path</th>
+                <th scope="col">Working Tree</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="wt-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW: RECIPES -->
+      <section class="view" data-view-panel="recipes" hidden>
+        <div class="toolbar">
+          <p class="muted">Deterministic verification harnesses (`worktree` + test gates + bounded auto-repair) defined in <code>~/.orbiter-harness/config.toml</code>.</p>
+        </div>
+        <div class="recipes-grid" id="recipes-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: NEW RUN -->
+  <dialog id="new-run-dialog" closedby="any" aria-labelledby="new-run-title">
+    <form id="new-run-form">
+      <header class="dialog-head">
+        <h2 id="new-run-title">Dispatch Agent Run</h2>
+        <button type="button" class="btn icon-btn" data-close-dialog aria-label="Close">✕</button>
+      </header>
+      <div class="dialog-body">
+        <label>
+          <span>Title</span>
+          <input type="text" name="title" required placeholder="e.g. Refactor auth middleware">
+        </label>
+        <label>
+          <span>Prompt</span>
+          <textarea name="prompt" rows="5" required placeholder="Describe the task, files to change, and acceptance criteria..."></textarea>
+        </label>
+        <div class="grid-2">
+          <label>
+            <span>Role</span>
+            <select name="role">
+              <option value="coder">coder</option>
+              <option value="planner">planner</option>
+              <option value="reviewer">reviewer</option>
+              <option value="any">any</option>
+            </select>
+          </label>
+          <label>
+            <span>Subscription (optional pin)</span>
+            <select name="subscription" id="run-sub-select">
+              <option value="">Auto (Pool Router + Failover)</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>
+            <span>Recipe / Gate</span>
+            <select name="recipe" id="run-recipe-select">
+              <option value="">None</option>
+            </select>
+          </label>
+          <label>
+            <span>Model override (optional)</span>
+            <input type="text" name="model" placeholder="e.g. pro, flash, gemini-2.5-pro">
+          </label>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" name="use_worktree">
+          <span>Isolate in dedicated <code>git worktree</code> branch</span>
+        </label>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn" data-close-dialog>Cancel</button>
+        <button type="submit" class="btn primary">Launch Worker</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: ADD SUBSCRIPTION -->
+  <dialog id="add-sub-dialog" closedby="any" aria-labelledby="add-sub-title">
+    <form id="add-sub-form">
+      <header class="dialog-head">
+        <h2 id="add-sub-title">Add Subscription Profile</h2>
+        <button type="button" class="btn icon-btn" data-close-dialog aria-label="Close">✕</button>
+      </header>
+      <div class="dialog-body">
+        <div class="grid-2">
+          <label>
+            <span>Profile ID</span>
+            <input type="text" name="name" required placeholder="e.g. agy-workspace, gemini-pro">
+          </label>
+          <label>
+            <span>Display Label</span>
+            <input type="text" name="label" placeholder="e.g. Workspace Team / Personal Ultra">
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>
+            <span>Provider</span>
+            <select name="provider">
+              <option value="agy-profile">Antigravity CLI Profile (agy)</option>
+              <option value="antigravity-ls">Antigravity Local Bridge (LS)</option>
+              <option value="gemini-api">Gemini API (BYOK)</option>
+              <option value="openai-compat">OpenAI / OpenRouter / Ollama</option>
+              <option value="anthropic-api">Anthropic API</option>
+              <option value="cli-agent">CLI Agent (codex / claude / opencode)</option>
+            </select>
+          </label>
+          <label>
+            <span>Default Model</span>
+            <input type="text" name="model" value="flash" required>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>
+            <span>Roles (comma-separated)</span>
+            <input type="text" name="roles" value="coder,any" placeholder="planner,coder,reviewer">
+          </label>
+          <label>
+            <span>Priority (lower = first)</span>
+            <input type="number" name="priority" value="10" min="1" max="999">
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>
+            <span>API Key (stored in OS Keyring)</span>
+            <input type="password" name="api_key" autocomplete="off" placeholder="Optional — never saved in config.toml">
+          </label>
+          <label>
+            <span>Base URL or CLI Command</span>
+            <input type="text" name="endpoint_or_cmd" placeholder="https://... or codex / agy">
+          </label>
+        </div>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn" data-close-dialog>Cancel</button>
+        <button type="submit" class="btn primary">Save Profile</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: RUN / DIFF INSPECTOR -->
+  <dialog id="detail-dialog" closedby="any" aria-labelledby="detail-title">
+    <div class="dialog-shell">
+      <header class="dialog-head">
+        <h2 id="detail-title">Inspector</h2>
+        <button type="button" class="btn icon-btn" data-close-dialog aria-label="Close">✕</button>
+      </header>
+      <div class="dialog-body">
+        <div id="detail-meta" class="meta-bar mono"></div>
+        <pre id="detail-content" class="code-output mono"></pre>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn" data-close-dialog>Close</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
