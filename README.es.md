@@ -94,6 +94,16 @@ Copia `antigravity-plugin/` y `orbiter-harness.exe` en `~/.gemini/config/plugins
 - `task_status` — Consulta estado en vivo, telemetría de tokens, resultado de gates y salida.
 - `worktree_diff` — Inspecciona el `git diff` de una rama aislada antes de fusionar.
 - `abort_run` — Detiene un worker específico o dispara el freno de emergencia global.
+- `browser_read` — Lee el estado de la pestaña activa de Chromium (URL, título, selección y texto visible) desde la extensión de Orbiter Harness.
+- `browser_act` — Envía acciones en vivo (`navigate`, `read_page`, `click`, `type`, `scroll`, `screenshot`) a la extensión conectada.
+
+## Navegador Integrado Chromium y Extensión de Chrome (Manifest V3)
+
+Orbiter Harness incluye una pestaña **Browser** integrada dentro de la app nativa WebView2 y una **Extensión de Chrome/Edge Manifest V3 (`extension/`)** con **Side Panel** nativo (al estilo de la extensión de Claude):
+
+1. Inicia `orbiter-harness app` (o `orbiter-harness web`).
+2. Abre `chrome://extensions` (o `edge://extensions`), activa el **Modo de desarrollador**, haz clic en **Cargar descomprimida** y selecciona la carpeta `extension/`.
+3. Haz clic en el icono de **Orbiter Harness** para abrir el Side Panel junto a cualquier web, adjuntar contenido/capturas al chat multi-suscripción o permitir que los agentes controlen la pestaña mediante `browser_read` / `browser_act`.
 
 ## Referencia CLI
 

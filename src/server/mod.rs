@@ -1,3 +1,4 @@
+use crate::browser_bridge::{BrowserCommandResult, BrowserTabState};
 use crate::config::{
     detect_orbiter_exe, ensure_profile_dir, save_config, ProviderKind, RoutingStrategy,
     SubscriptionProfile,
@@ -8,9 +9,10 @@ use crate::pool::keyring;
 use crate::store::{ChatMessage, ChatThread};
 use anyhow::Result;
 use axum::extract::{Path as AxPath, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderValue, Method, Request, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{Html, IntoResponse, Json};
+use axum::response::{Html, IntoResponse, Json, Response};
 use axum::routing::{delete, get, post};
 use axum::Router;
 use chrono::Utc;
@@ -61,7 +63,37 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/worktrees/diff", get(api_worktree_diff))
         .route("/api/worktrees/merge", post(api_worktree_merge))
         .route("/api/worktrees/remove", post(api_worktree_remove))
+        .route("/api/browser/state", get(api_browser_state))
+        .route("/api/browser/heartbeat", post(api_browser_heartbeat))
+        .route("/api/browser/commands", get(api_browser_poll).post(api_browser_enqueue))
+        .route("/api/browser/results", post(api_browser_result))
+        .route("/api/browser/results/:id", get(api_browser_get_result))
+        .layer(middleware::from_fn(cors_layer))
         .with_state(state)
+}
+
+async fn cors_layer(req: Request<axum::body::Body>, next: Next) -> Response {
+    if req.method() == Method::OPTIONS {
+        let mut resp = StatusCode::NO_CONTENT.into_response();
+        apply_cors_headers(&mut resp);
+        return resp;
+    }
+    let mut resp = next.run(req).await;
+    apply_cors_headers(&mut resp);
+    resp
+}
+
+fn apply_cors_headers(resp: &mut Response) {
+    let h = resp.headers_mut();
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
+    );
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("Content-Type"),
+    );
 }
 
 pub async fn start_server(
@@ -130,6 +162,7 @@ async fn api_state(State(st): State<AppState>) -> Json<Value> {
         "events": events,
         "subscriptions": subs,
         "recipes": recipes,
+        "browser": st.orch.browser.get_state(),
     }))
 }
 
@@ -685,4 +718,64 @@ async fn api_worktree_remove(
     )
     .await;
     Json(json!({ "ok": true }))
+}
+
+// --- Chromium Extension Browser Bridge APIs ---
+
+async fn api_browser_state(State(st): State<AppState>) -> Json<Value> {
+    Json(json!(st.orch.browser.get_state()))
+}
+
+async fn api_browser_heartbeat(
+    State(st): State<AppState>,
+    Json(body): Json<BrowserTabState>,
+) -> Json<Value> {
+    let updated = st.orch.browser.update_heartbeat(body);
+    Json(json!(updated))
+}
+
+async fn api_browser_poll(State(st): State<AppState>) -> Json<Value> {
+    let cmds = st.orch.browser.poll_commands();
+    Json(json!({ "commands": cmds }))
+}
+
+#[derive(Deserialize)]
+struct EnqueueBrowserCmd {
+    action: String,
+    url: Option<String>,
+    selector: Option<String>,
+    text: Option<String>,
+    delta_y: Option<i32>,
+}
+
+async fn api_browser_enqueue(
+    State(st): State<AppState>,
+    Json(body): Json<EnqueueBrowserCmd>,
+) -> Json<Value> {
+    let cmd = st.orch.browser.enqueue_command(
+        body.action,
+        body.url,
+        body.selector,
+        body.text,
+        body.delta_y,
+    );
+    Json(json!(cmd))
+}
+
+async fn api_browser_result(
+    State(st): State<AppState>,
+    Json(body): Json<BrowserCommandResult>,
+) -> Json<Value> {
+    st.orch.browser.record_result(body);
+    Json(json!({ "ok": true }))
+}
+
+async fn api_browser_get_result(
+    State(st): State<AppState>,
+    AxPath(id): AxPath<String>,
+) -> impl IntoResponse {
+    match st.orch.browser.get_result(&id) {
+        Some(res) => Json(json!(res)).into_response(),
+        None => (StatusCode::NOT_FOUND, "result pending").into_response(),
+    }
 }

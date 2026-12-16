@@ -181,6 +181,26 @@ fn tool_definitions() -> Value {
                     "run_id": { "type": "string" }
                 }
             }
+        },
+        {
+            "name": "browser_read",
+            "description": "Read the active Chromium tab state (URL, title, selection, visible text) synced from the Orbiter Harness Chrome Extension.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "browser_act",
+            "description": "Send a live browser command (navigate, read_page, click, type, scroll, screenshot) to the connected Orbiter Harness Chrome Extension.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["action"],
+                "properties": {
+                    "action": { "type": "string", "enum": ["navigate", "read_page", "click", "type", "scroll", "screenshot"] },
+                    "url": { "type": "string" },
+                    "selector": { "type": "string" },
+                    "text": { "type": "string" },
+                    "delta_y": { "type": "integer" }
+                }
+            }
         }
     ])
 }
@@ -251,6 +271,22 @@ async fn dispatch_tool(orch: &Orchestrator, name: &str, args: Value) -> Result<V
             } else {
                 Ok(json!({ "aborted_count": orch.abort_all() }))
             }
+        }
+        "browser_read" => Ok(json!(orch.browser.get_state())),
+        "browser_act" => {
+            let action = args
+                .get("action")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("action required"))?
+                .to_string();
+            let cmd = orch.browser.enqueue_command(
+                action,
+                args.get("url").and_then(|v| v.as_str()).map(String::from),
+                args.get("selector").and_then(|v| v.as_str()).map(String::from),
+                args.get("text").and_then(|v| v.as_str()).map(String::from),
+                args.get("delta_y").and_then(|v| v.as_i64()).map(|n| n as i32),
+            );
+            Ok(json!(cmd))
         }
         other => anyhow::bail!("unknown tool '{other}'"),
     }

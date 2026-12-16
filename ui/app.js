@@ -12,6 +12,7 @@ const state = {
   recipes: [],
   events: [],
   sessionQuota: {},
+  browser: null,
   filter: "",
   lastEscAt: 0,
 };
@@ -444,6 +445,27 @@ function renderEvents() {
     .join("");
 }
 
+function renderBrowserBridge() {
+  const b = state.browser;
+  const pill = $("#ext-status-pill");
+  const info = $("#ext-tab-info");
+  const shot = $("#ext-screenshot-preview");
+  if (!pill || !info) return;
+  if (b && b.connected) {
+    pill.dataset.status = "ready";
+    pill.innerHTML = `<span class="status-dot"></span>connected`;
+    info.textContent = `${b.title || "Active Tab"} — ${b.url || ""}`;
+    if (b.screenshot_data_url) {
+      shot.src = b.screenshot_data_url;
+      shot.hidden = false;
+    }
+  } else {
+    pill.dataset.status = "queued";
+    pill.innerHTML = `<span class="status-dot"></span>standby`;
+    info.innerHTML = `Load <code>extension/</code> in chrome://extensions`;
+  }
+}
+
 function renderQuotaDock() {
   const q = state.sessionQuota || {};
   const totalTok = (q.total_tokens_in || 0) + (q.total_tokens_out || 0);
@@ -462,6 +484,7 @@ async function refreshAll() {
   state.subs = data.subscriptions || [];
   state.recipes = data.recipes || [];
   state.sessionQuota = data.session_quota || {};
+  state.browser = data.browser || null;
   if (!state.events.length && data.events?.length) {
     state.events = data.events;
   }
@@ -481,6 +504,7 @@ async function refreshAll() {
   renderRecipes();
   renderEvents();
   renderQuotaDock();
+  renderBrowserBridge();
 }
 
 async function refreshAgyConvs() {
@@ -576,6 +600,41 @@ function bindEvents() {
   $("#btn-new-run").addEventListener("click", () => $("#new-run-dialog").showModal());
   $("#btn-refresh").addEventListener("click", () => { refreshAll(); refreshAgyConvs(); refreshWorktrees(); });
   $("#btn-refresh-wt").addEventListener("click", refreshWorktrees);
+
+  // Integrated Chromium Browser + Chrome Extension Bridge controls
+  $("#browser-nav-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = $("#browser-url-input").value.trim();
+    if (!raw) return;
+    const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    $("#browser-url-input").value = url;
+    $("#embedded-browser").src = url;
+    if (state.browser?.connected) {
+      await api("/api/browser/commands", { method: "POST", body: JSON.stringify({ action: "navigate", url }) });
+    }
+  });
+
+  $("#btn-ext-read")?.addEventListener("click", async () => {
+    await api("/api/browser/commands", { method: "POST", body: JSON.stringify({ action: "read_page" }) });
+    setTimeout(refreshAll, 900);
+  });
+
+  $("#btn-ext-shot")?.addEventListener("click", async () => {
+    await api("/api/browser/commands", { method: "POST", body: JSON.stringify({ action: "screenshot" }) });
+    setTimeout(refreshAll, 900);
+  });
+
+  $("#btn-ext-attach")?.addEventListener("click", () => {
+    const b = state.browser;
+    const url = b?.url || $("#browser-url-input").value;
+    const title = b?.title || "Browser Page";
+    const snippet = (b?.selection || b?.text_preview || "").slice(0, 1200);
+    const ctx = `[Browser Context]\nTitle: ${title}\nURL: ${url}\n${snippet ? `Content:\n${snippet}\n` : ""}\n`;
+    const input = $("#composer-input");
+    input.value = ctx + input.value;
+    switchView("chat");
+    input.focus();
+  });
 
   $("#btn-open-quota-pane").addEventListener("click", () => {
     $("#app-shell").classList.remove("aux-collapsed");

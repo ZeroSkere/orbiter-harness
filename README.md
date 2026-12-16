@@ -94,6 +94,16 @@ Copy `antigravity-plugin/` and `orbiter-harness.exe` into `~/.gemini/config/plug
 - `task_status` — Read live status, token telemetry, gate results, and output.
 - `worktree_diff` — Inspect `git diff` of an isolated worker branch before merging.
 - `abort_run` — Stop a single worker or trigger the global kill-switch.
+- `browser_read` — Read the active Chromium tab state (URL, title, selection, visible text) synced from the Orbiter Harness Chrome Extension.
+- `browser_act` — Send live browser actions (`navigate`, `read_page`, `click`, `type`, `scroll`, `screenshot`) to the connected Chrome Extension.
+
+## Integrated Chromium Browser & Chrome Extension (Manifest V3)
+
+Orbiter Harness includes both an **integrated Browser tab** inside the native WebView2 desktop app and a **Chrome/Edge Manifest V3 Extension (`extension/`)** with a native **Side Panel** (like Claude in Chrome):
+
+1. Start `orbiter-harness app` (or `orbiter-harness web`).
+2. Open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the `extension/` folder.
+3. Click the **Orbiter Harness** icon to open the Side Panel on any webpage, attach page content/screenshots directly to your multi-subscription chat, or let agents drive the active tab via `browser_read` / `browser_act`.
 
 ## CLI Reference
 

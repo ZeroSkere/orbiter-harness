@@ -22,7 +22,7 @@
           <span class="brand-orbit" aria-hidden="true"></span>
           <div>
             <div class="brand-name">ORBITER</div>
-            <div class="brand-sub">HARNESS · v0.2</div>
+            <div class="brand-sub">HARNESS · v0.3</div>
           </div>
         </div>
         <button class="btn icon-btn" popovertarget="settings-popover" aria-label="Settings and theme" title="Settings">⚙</button>
@@ -230,8 +230,9 @@
     <!-- RIGHT AUXILIARY PANE (Antigravity 2.0 Auxiliary Inspector) -->
     <aside class="aux-pane" id="aux-pane" aria-label="Auxiliary inspector">
       <div class="aux-tabs" role="tablist">
-        <button class="aux-tab" role="tab" aria-selected="true" data-aux="quota">Quota &amp; Pool</button>
-        <button class="aux-tab" role="tab" aria-selected="false" data-aux="steps">Live Steps</button>
+        <button class="aux-tab" role="tab" aria-selected="true" data-aux="quota">Quota</button>
+        <button class="aux-tab" role="tab" aria-selected="false" data-aux="browser">Browser</button>
+        <button class="aux-tab" role="tab" aria-selected="false" data-aux="steps">Steps</button>
         <button class="aux-tab" role="tab" aria-selected="false" data-aux="diff">Files</button>
       </div>
 
@@ -257,6 +258,31 @@
 
         <div class="section-label" style="margin-top:12px">SUBSCRIPTION QUOTA &amp; LOAD</div>
         <div class="aux-subs-list" id="aux-subs-list"></div>
+      </div>
+
+      <div class="aux-body browser-aux" data-aux-panel="browser" hidden>
+        <form class="browser-bar" id="browser-nav-form">
+          <input type="url" id="browser-url-input" placeholder="http://localhost:3000 or https://..." value="http://127.0.0.1:4747/api/state">
+          <button type="submit" class="btn small primary">Go</button>
+        </form>
+        <div class="browser-bridge-card" id="browser-bridge-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <strong style="font-size:11.5px">Chrome Extension Bridge</strong>
+            <span class="status-pill" id="ext-status-pill" data-status="queued"><span class="status-dot"></span>standby</span>
+          </div>
+          <div class="mono muted" id="ext-tab-info" style="font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+            Load <code>extension/</code> in chrome://extensions
+          </div>
+          <div class="action-group">
+            <button type="button" class="btn small" id="btn-ext-read">Read Tab</button>
+            <button type="button" class="btn small" id="btn-ext-shot">Screenshot</button>
+            <button type="button" class="btn small primary" id="btn-ext-attach">Attach to Chat</button>
+          </div>
+        </div>
+        <div class="browser-frame-wrap">
+          <iframe id="embedded-browser" title="Integrated Chromium Preview" sandbox="allow-scripts allow-forms allow-same-origin allow-popups"></iframe>
+        </div>
+        <img id="ext-screenshot-preview" class="ext-shot" alt="Connected Chromium tab screenshot" hidden>
       </div>
 
       <div class="aux-body" data-aux-panel="steps" hidden>

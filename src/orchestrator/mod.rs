@@ -1,6 +1,7 @@
 pub mod gate;
 pub mod worktree;
 
+use crate::browser_bridge::BrowserBridge;
 use crate::config::{GateConfig, HarnessConfig, RecipeConfig};
 use crate::pool::adapters::AdapterRequest;
 use crate::pool::SubscriptionPool;
@@ -66,6 +67,7 @@ pub struct Orchestrator {
     pub config: Arc<Mutex<HarnessConfig>>,
     pub pool: SubscriptionPool,
     pub store: Store,
+    pub browser: BrowserBridge,
     pub events_tx: broadcast::Sender<LiveEvent>,
     active_cancels: Arc<Mutex<HashMap<String, watch::Sender<bool>>>>,
 }
@@ -78,6 +80,7 @@ impl Orchestrator {
             config: Arc::new(Mutex::new(cfg)),
             pool,
             store,
+            browser: BrowserBridge::new(),
             events_tx,
             active_cancels: Arc::new(Mutex::new(HashMap::new())),
         }
