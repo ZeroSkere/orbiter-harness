@@ -168,6 +168,8 @@ impl Orchestrator {
             latency_ms: 0,
             context_pct: 0,
             gate_status: "none".to_string(),
+            thinking: vec![],
+            tool_calls: vec![],
             created_at: now.clone(),
             updated_at: now,
         };
@@ -221,6 +223,8 @@ impl Orchestrator {
             latency_ms: 0,
             context_pct: 0,
             gate_status: "none".to_string(),
+            thinking: vec![],
+            tool_calls: vec![],
             created_at: now.clone(),
             updated_at: now,
         };
@@ -343,6 +347,12 @@ impl Orchestrator {
                     record.tokens_in += resp.tokens_in;
                     record.tokens_out += resp.tokens_out;
                     record.output = resp.output;
+                    if !resp.thinking.is_empty() {
+                        record.thinking = resp.thinking;
+                    }
+                    if !resp.tool_calls.is_empty() {
+                        record.tool_calls = resp.tool_calls;
+                    }
                     // Estimate context pressure against 128k nominal window
                     let total_tok = record.tokens_in + record.tokens_out;
                     let pct = ((total_tok as f64 / 128_000.0) * 100.0).min(100.0) as u8;

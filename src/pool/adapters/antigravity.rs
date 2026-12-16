@@ -1,4 +1,7 @@
-use super::{detect_rate_limit_text, estimate_tokens, AdapterError, AdapterRequest, AdapterResponse};
+use super::{
+    detect_rate_limit_text, estimate_tokens, AdapterError, AdapterRequest, AdapterResponse,
+    ToolCallTrace,
+};
 use crate::config::{ensure_profile_dir, SubscriptionProfile};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -170,10 +173,10 @@ pub async fn run_ls(
         }
     }
 
-    let (transcript_reply, real_model, real_in, real_out) = conv_id
+    let (transcript_reply, real_model, real_in, real_out, thinking, tool_calls) = conv_id
         .as_deref()
         .and_then(read_transcript_reply)
-        .unwrap_or((None, None, 0, 0));
+        .unwrap_or((None, None, 0, 0, vec![], vec![]));
 
     let output = if let Some(reply) = transcript_reply {
         reply
@@ -196,11 +199,22 @@ pub async fn run_ls(
         output,
         model_used: real_model.unwrap_or(model),
         external_id: conv_id,
+        thinking,
+        tool_calls,
     })
 }
 
-/// Read the real assistant reply, model ID, and token counts from Antigravity's transcript.jsonl.
-fn read_transcript_reply(conv_id: &str) -> Option<(Option<String>, Option<String>, u64, u64)> {
+/// Read the real assistant reply, model ID, thinking blocks, tool calls, and token counts from Antigravity's transcript.jsonl.
+fn read_transcript_reply(
+    conv_id: &str,
+) -> Option<(
+    Option<String>,
+    Option<String>,
+    u64,
+    u64,
+    Vec<String>,
+    Vec<ToolCallTrace>,
+)> {
     let home = dirs::home_dir()?;
     let path = home
         .join(".gemini")
@@ -215,6 +229,8 @@ fn read_transcript_reply(conv_id: &str) -> Option<(Option<String>, Option<String
     let mut last_model: Option<String> = None;
     let mut total_in: u64 = 0;
     let mut total_out: u64 = 0;
+    let mut thinking_blocks: Vec<String> = Vec::new();
+    let mut tool_calls: Vec<ToolCallTrace> = Vec::new();
 
     for line in raw.lines() {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
@@ -231,6 +247,26 @@ fn read_transcript_reply(conv_id: &str) -> Option<(Option<String>, Option<String
                 total_out += o;
             }
             if v.get("type").and_then(|t| t.as_str()) == Some("PLANNER_RESPONSE") {
+                if let Some(th) = v.get("thinking").and_then(|s| s.as_str()) {
+                    let trimmed = th.trim();
+                    if !trimmed.is_empty() {
+                        thinking_blocks.push(trimmed.chars().take(1800).collect());
+                    }
+                }
+                if let Some(arr) = v.get("tool_calls").and_then(|a| a.as_array()) {
+                    for tc in arr {
+                        let name = tc
+                            .get("name")
+                            .and_then(|s| s.as_str())
+                            .unwrap_or("tool")
+                            .to_string();
+                        let summary = tc
+                            .get("args")
+                            .map(|a| a.to_string().chars().take(180).collect::<String>())
+                            .unwrap_or_default();
+                        tool_calls.push(ToolCallTrace { name, summary });
+                    }
+                }
                 if let Some(c) = v.get("content").and_then(|s| s.as_str()) {
                     if !c.trim().is_empty() {
                         last_reply = Some(c.trim().to_string());
@@ -239,7 +275,14 @@ fn read_transcript_reply(conv_id: &str) -> Option<(Option<String>, Option<String
             }
         }
     }
-    Some((last_reply, last_model, total_in, total_out))
+    Some((
+        last_reply,
+        last_model,
+        total_in,
+        total_out,
+        thinking_blocks,
+        tool_calls,
+    ))
 }
 
 pub async fn check_agy_profile(profile: &SubscriptionProfile) -> (bool, String) {
@@ -336,5 +379,7 @@ pub async fn run_agy_profile(
             .clone()
             .unwrap_or_else(|| profile.model.clone()),
         external_id: None,
+        thinking: vec![],
+        tool_calls: vec![],
     })
 }

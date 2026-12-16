@@ -24,6 +24,10 @@ pub struct RunRecord {
     pub latency_ms: u64,
     pub context_pct: u8,
     pub gate_status: String,
+    #[serde(default)]
+    pub thinking: Vec<String>,
+    #[serde(default)]
+    pub tool_calls: Vec<crate::pool::adapters::ToolCallTrace>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -51,6 +55,10 @@ pub struct ChatMessage {
     pub run_id: Option<String>,
     pub branch: Option<String>,
     pub gate_status: Option<String>,
+    #[serde(default)]
+    pub thinking: Vec<String>,
+    #[serde(default)]
+    pub tool_calls: Vec<crate::pool::adapters::ToolCallTrace>,
     pub created_at: String,
 }
 
@@ -244,6 +252,8 @@ mod tests {
             latency_ms: 0,
             context_pct: 0,
             gate_status: "none".into(),
+            thinking: vec![],
+            tool_calls: vec![],
             created_at: now.clone(),
             updated_at: now,
         };

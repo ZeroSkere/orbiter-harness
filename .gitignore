@@ -1,5 +1,6 @@
 /target
 /.orbiter-worktrees
+/frontend/node_modules
 *.db
 *.db-shm
 *.db-wal

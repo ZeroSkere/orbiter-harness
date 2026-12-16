@@ -27,9 +27,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 use uuid::Uuid;
 
-const INDEX_HTML: &str = include_str!("../../ui/index.html");
-const STYLES_CSS: &str = include_str!("../../ui/styles.css");
-const APP_JS: &str = include_str!("../../ui/app.js");
+const INDEX_HTML: &str = include_str!("../../frontend/dist/index.html");
 
 #[derive(Clone)]
 pub struct AppState {
@@ -40,8 +38,6 @@ pub struct AppState {
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(serve_index))
-        .route("/styles.css", get(serve_css))
-        .route("/app.js", get(serve_js))
         .route("/api/state", get(api_state))
         .route("/api/events", get(api_events))
         .route("/api/antigravity/conversations", get(api_agy_conversations))
@@ -112,17 +108,6 @@ pub async fn start_server(
 
 async fn serve_index() -> Html<&'static str> {
     Html(INDEX_HTML)
-}
-
-async fn serve_css() -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], STYLES_CSS)
-}
-
-async fn serve_js() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
-        APP_JS,
-    )
 }
 
 async fn api_state(State(st): State<AppState>) -> Json<Value> {
@@ -326,6 +311,8 @@ async fn api_send_chat_message(
         run_id: None,
         branch: None,
         gate_status: None,
+        thinking: vec![],
+        tool_calls: vec![],
         created_at: now.clone(),
     };
 
@@ -343,6 +330,8 @@ async fn api_send_chat_message(
         run_id: None,
         branch: None,
         gate_status: None,
+        thinking: vec![],
+        tool_calls: vec![],
         created_at: now.clone(),
     };
 
@@ -391,6 +380,8 @@ async fn api_send_chat_message(
                         m.run_id = Some(rec.id.clone());
                         m.branch = rec.branch.clone();
                         m.gate_status = Some(rec.gate_status.clone());
+                        m.thinking = rec.thinking.clone();
+                        m.tool_calls = rec.tool_calls.clone();
                     }
                     latest.total_tokens_in += rec.tokens_in;
                     latest.total_tokens_out += rec.tokens_out;
@@ -443,6 +434,8 @@ async fn api_compact_chat(
             run_id: None,
             branch: None,
             gate_status: None,
+            thinking: vec![],
+            tool_calls: vec![],
             created_at: Utc::now().to_rfc3339(),
         }];
         chat.context_pct = 5;

@@ -15,6 +15,12 @@ pub struct AdapterRequest {
     pub tags: Vec<String>,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ToolCallTrace {
+    pub name: String,
+    pub summary: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct AdapterResponse {
     pub output: String,
@@ -23,6 +29,8 @@ pub struct AdapterResponse {
     pub tokens_out: u64,
     #[allow(dead_code)]
     pub external_id: Option<String>,
+    pub thinking: Vec<String>,
+    pub tool_calls: Vec<ToolCallTrace>,
 }
 
 #[derive(Debug)]

@@ -105,5 +105,7 @@ pub async fn run_cli_agent(
             .clone()
             .unwrap_or_else(|| profile.model.clone()),
         external_id: None,
+        thinking: vec![],
+        tool_calls: vec![],
     })
 }

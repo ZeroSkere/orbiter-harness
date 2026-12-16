@@ -124,6 +124,8 @@ pub async fn run_gemini(
         tokens_in,
         tokens_out,
         external_id: None,
+        thinking: vec![],
+        tool_calls: vec![],
     })
 }
 
@@ -240,6 +242,8 @@ pub async fn run_openai_compat(
         tokens_in,
         tokens_out,
         external_id: v.get("id").and_then(|s| s.as_str()).map(|s| s.to_string()),
+        thinking: vec![],
+        tool_calls: vec![],
     })
 }
 
@@ -345,5 +349,7 @@ pub async fn run_anthropic(
         tokens_in,
         tokens_out,
         external_id: v.get("id").and_then(|s| s.as_str()).map(|s| s.to_string()),
+        thinking: vec![],
+        tool_calls: vec![],
     })
 }
