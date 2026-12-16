@@ -141,12 +141,13 @@ fn main() -> Result<()> {
         Commands::App { port } => {
             let bind_port = port.unwrap_or(cfg.port);
             let rt = tokio::runtime::Runtime::new()?;
-            let (addr, _server_handle) =
-                rt.block_on(server::start_server(orch, repo_root, bind_port))?;
-            let url = format!("http://{addr}");
-            println!("Orbiter Harness native app running at {url}");
-            // EventLoop must run on the main thread on Windows
-            desktop::launch_native_window(&url)?;
+            desktop::launch_native_window_with_bridge(|bridge| {
+                let (addr, _server_handle) =
+                    rt.block_on(server::start_server(orch, repo_root, bind_port, bridge))?;
+                let url = format!("http://{addr}");
+                println!("Orbiter Harness native app running at {url}");
+                Ok(url)
+            })?;
             Ok(())
         }
         cmd => {
@@ -165,7 +166,7 @@ async fn run_async_command(
     match cmd {
         Commands::Web { port, open } => {
             let bind_port = port.unwrap_or_else(|| orch.config.lock().unwrap().port);
-            let (addr, handle) = server::start_server(orch, repo_root, bind_port).await?;
+            let (addr, handle) = server::start_server(orch, repo_root, bind_port, None).await?;
             let url = format!("http://{addr}");
             println!("Orbiter Harness web UI listening on {url}");
             println!("Press Ctrl+C to stop.");

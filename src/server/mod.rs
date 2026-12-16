@@ -3,6 +3,7 @@ use crate::config::{
     detect_orbiter_exe, ensure_profile_dir, save_config, ProviderKind, RoutingStrategy,
     SubscriptionProfile,
 };
+use crate::desktop::{DesktopBridge, NativeBrowserCmd};
 use crate::orchestrator::{worktree, Orchestrator, TaskSpec};
 use crate::pool::adapters::antigravity::list_ls_conversations;
 use crate::pool::keyring;
@@ -33,6 +34,7 @@ const INDEX_HTML: &str = include_str!("../../frontend/dist/index.html");
 pub struct AppState {
     pub orch: Orchestrator,
     pub repo_path: PathBuf,
+    pub desktop: Option<DesktopBridge>,
 }
 
 pub fn build_router(state: AppState) -> Router {
@@ -64,6 +66,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/browser/commands", get(api_browser_poll).post(api_browser_enqueue))
         .route("/api/browser/results", post(api_browser_result))
         .route("/api/browser/results/:id", get(api_browser_get_result))
+        .route("/api/browser/native", post(api_browser_native))
         .layer(middleware::from_fn(cors_layer))
         .with_state(state)
 }
@@ -96,8 +99,13 @@ pub async fn start_server(
     orch: Orchestrator,
     repo_path: PathBuf,
     port: u16,
+    desktop: Option<DesktopBridge>,
 ) -> Result<(SocketAddr, tokio::task::JoinHandle<()>)> {
-    let app = build_router(AppState { orch, repo_path });
+    let app = build_router(AppState {
+        orch,
+        repo_path,
+        desktop,
+    });
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let addr = listener.local_addr()?;
     let handle = tokio::spawn(async move {
@@ -770,5 +778,17 @@ async fn api_browser_get_result(
     match st.orch.browser.get_result(&id) {
         Some(res) => Json(json!(res)).into_response(),
         None => (StatusCode::NOT_FOUND, "result pending").into_response(),
+    }
+}
+
+async fn api_browser_native(
+    State(st): State<AppState>,
+    Json(cmd): Json<NativeBrowserCmd>,
+) -> Json<Value> {
+    if let Some(ref bridge) = st.desktop {
+        bridge.send(cmd);
+        Json(json!({ "ok": true, "native": true }))
+    } else {
+        Json(json!({ "ok": false, "native": false }))
     }
 }

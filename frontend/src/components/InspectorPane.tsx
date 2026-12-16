@@ -1,13 +1,17 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
+  ArrowLeft,
+  ArrowRight,
   Camera,
   FileDiff,
   Gauge,
   Globe,
   Paperclip,
   RefreshCw,
+  RotateCw,
 } from "lucide-react";
+import { api } from "../lib/api";
 import type {
   AuxTab,
   BrowserTabState,
@@ -57,8 +61,60 @@ export function InspectorPane({
   onBrowserShot,
   onBrowserAttach,
 }: InspectorPaneProps) {
-  const [urlInput, setUrlInput] = useState("http://127.0.0.1:4747/api/state");
-  const [iframeSrc, setIframeSrc] = useState("");
+  const [urlInput, setUrlInput] = useState("https://www.google.com");
+  const [nativeActive, setNativeActive] = useState(false);
+  const [fallbackSrc, setFallbackSrc] = useState("");
+  const viewportRef = useRef<HTMLDivElement>(null);
+
+  const syncBounds = (action: "bounds" | "navigate", url?: string) => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 40 || r.height < 40) return;
+    api
+      .nativeBrowser({
+        action,
+        url,
+        x: r.left,
+        y: r.top,
+        width: r.width,
+        height: r.height,
+      })
+      .then((res) => {
+        if (res.native) {
+          setNativeActive(true);
+        } else if (action === "navigate" && url) {
+          setFallbackSrc(url);
+        }
+      })
+      .catch(() => {
+        if (action === "navigate" && url) setFallbackSrc(url);
+      });
+  };
+
+  useEffect(() => {
+    if (!open || tab !== "browser") {
+      api.nativeBrowser({ action: "hide" }).catch(() => {});
+      return;
+    }
+    const id = setTimeout(() => {
+      if (nativeActive) syncBounds("bounds");
+    }, 50);
+    const el = viewportRef.current;
+    const ro = el ? new ResizeObserver(() => {
+      if (nativeActive) syncBounds("bounds");
+    }) : null;
+    if (el && ro) ro.observe(el);
+    const onResize = () => {
+      if (nativeActive) syncBounds("bounds");
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      clearTimeout(id);
+      ro?.disconnect();
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open, tab, nativeActive]);
 
   if (!open) return null;
 
@@ -189,17 +245,41 @@ export function InspectorPane({
                 ? urlInput.trim()
                 : `https://${urlInput.trim()}`;
               setUrlInput(normalized);
-              setIframeSrc(normalized);
+              syncBounds("navigate", normalized);
               onBrowserNavigate(normalized);
             }}
-            className="flex gap-1.5"
+            className="flex items-center gap-1"
           >
+            <button
+              type="button"
+              onClick={() => api.nativeBrowser({ action: "back" }).catch(() => {})}
+              title="Back"
+              className="rounded-md border border-white/10 bg-[#0A0A0C] p-1 text-zinc-400 hover:text-zinc-100"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => api.nativeBrowser({ action: "forward" }).catch(() => {})}
+              title="Forward"
+              className="rounded-md border border-white/10 bg-[#0A0A0C] p-1 text-zinc-400 hover:text-zinc-100"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => api.nativeBrowser({ action: "reload" }).catch(() => {})}
+              title="Reload"
+              className="rounded-md border border-white/10 bg-[#0A0A0C] p-1 text-zinc-400 hover:text-zinc-100"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+            </button>
             <input
               type="text"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="http://localhost:3000"
-              className="min-w-0 flex-1 rounded-md border border-white/10 bg-[#0A0A0C] px-2.5 py-1 font-mono text-[11px] text-zinc-200 focus:border-white/25 focus:outline-none"
+              placeholder="https://google.com"
+              className="min-w-0 flex-1 rounded-md border border-white/10 bg-[#0A0A0C] px-2 py-1 font-mono text-[11px] text-zinc-200 focus:border-white/25 focus:outline-none"
             />
             <button
               type="submit"
@@ -257,21 +337,26 @@ export function InspectorPane({
             <img
               src={browser.screenshot_data_url}
               alt="Connected tab"
-              className="max-h-36 w-full rounded-lg border border-white/10 object-cover"
+              className="max-h-32 w-full rounded-lg border border-white/10 object-cover"
             />
           )}
 
-          <div className="flex-1 overflow-hidden rounded-lg border border-white/10 bg-[#0A0A0C]">
-            {iframeSrc ? (
+          <div
+            ref={viewportRef}
+            className="flex-1 overflow-hidden rounded-lg border border-white/10 bg-[#0A0A0C]"
+          >
+            {fallbackSrc && !nativeActive ? (
               <iframe
-                src={iframeSrc}
+                src={fallbackSrc}
                 title="Integrated Chromium Preview"
                 sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
                 className="h-full w-full border-0 bg-white"
               />
             ) : (
-              <div className="flex h-full items-center justify-center p-4 text-center text-[11.5px] text-zinc-600">
-                Enter any localhost or URL above to preview inside WebView2 Chromium.
+              <div className="flex h-full items-center justify-center p-4 text-center text-[11.5px] text-zinc-500">
+                {nativeActive
+                  ? "Native Chromium WebView2 active"
+                  : "Enter any URL (google.com, github.com, localhost) and press Go to open in native Chromium WebView2."}
               </div>
             )}
           </div>

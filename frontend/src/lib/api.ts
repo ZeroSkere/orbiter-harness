@@ -119,4 +119,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  nativeBrowser: (body: {
+    action: "navigate" | "bounds" | "hide" | "back" | "forward" | "reload";
+    url?: string;
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+  }) =>
+    req<{ ok: boolean; native: boolean }>("/api/browser/native", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
