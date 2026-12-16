@@ -13,6 +13,37 @@ fn ls_env() -> Option<(String, String)> {
     Some((addr, csrf))
 }
 
+pub async fn list_ls_conversations(page_size: u32) -> Vec<Value> {
+    let Some((addr, csrf)) = ls_env() else {
+        return vec![];
+    };
+    let url = format!("http://{addr}/product.v1.ConversationService/ListConversations");
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return vec![],
+    };
+    match client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .header("Connect-Protocol-Version", "1")
+        .header("x-antigravity-csrf-token", csrf)
+        .json(&json!({ "pageSize": page_size, "includeArchived": false }))
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|v| v.get("conversations").and_then(|c| c.as_array()).cloned())
+            .unwrap_or_default(),
+        _ => vec![],
+    }
+}
+
 pub async fn check_ls() -> (bool, String) {
     let Some((addr, csrf)) = ls_env() else {
         return (

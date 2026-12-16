@@ -37,11 +37,46 @@ pub struct RunEvent {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub id: String,
+    pub role: String, // "user" | "assistant" | "system"
+    pub content: String,
+    pub subscription: Option<String>,
+    pub model: Option<String>,
+    pub tokens_in: u64,
+    pub tokens_out: u64,
+    pub latency_ms: u64,
+    pub status: String, // "done" | "running" | "error"
+    pub run_id: Option<String>,
+    pub branch: Option<String>,
+    pub gate_status: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatThread {
+    pub id: String,
+    pub title: String,
+    pub repo_path: String,
+    pub subscription: Option<String>,
+    pub model: String,
+    pub agent_role: String,
+    pub messages: Vec<ChatMessage>,
+    pub total_tokens_in: u64,
+    pub total_tokens_out: u64,
+    pub context_pct: u8,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct PersistedState {
     next_event_id: i64,
     runs: Vec<RunRecord>,
     events: Vec<RunEvent>,
+    #[serde(default)]
+    chats: Vec<ChatThread>,
 }
 
 /// 100% pure-Rust atomic JSON persistence (zero C/SQLite build dependencies).
@@ -140,6 +175,44 @@ impl Store {
             matched = matched.split_off(matched.len() - limit);
         }
         Ok(matched)
+    }
+
+    pub fn list_recent_events(&self, limit: usize) -> Result<Vec<RunEvent>> {
+        let st = self.state.lock().unwrap();
+        let mut all = st.events.clone();
+        if all.len() > limit {
+            all = all.split_off(all.len() - limit);
+        }
+        all.reverse();
+        Ok(all)
+    }
+
+    // --- Multi-turn Chat Threads ---
+
+    pub fn upsert_chat(&self, chat: &ChatThread) -> Result<()> {
+        let mut st = self.state.lock().unwrap();
+        st.chats.retain(|c| c.id != chat.id);
+        st.chats.insert(0, chat.clone());
+        if st.chats.len() > 200 {
+            st.chats.truncate(200);
+        }
+        self.flush_locked(&st)
+    }
+
+    pub fn get_chat(&self, id: &str) -> Result<Option<ChatThread>> {
+        let st = self.state.lock().unwrap();
+        Ok(st.chats.iter().find(|c| c.id == id).cloned())
+    }
+
+    pub fn list_chats(&self, limit: usize) -> Result<Vec<ChatThread>> {
+        let st = self.state.lock().unwrap();
+        Ok(st.chats.iter().take(limit).cloned().collect())
+    }
+
+    pub fn delete_chat(&self, id: &str) -> Result<()> {
+        let mut st = self.state.lock().unwrap();
+        st.chats.retain(|c| c.id != id);
+        self.flush_locked(&st)
     }
 }
 
