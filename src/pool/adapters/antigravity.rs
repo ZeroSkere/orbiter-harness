@@ -87,10 +87,7 @@ pub async fn run_ls(
         .model_override
         .clone()
         .unwrap_or_else(|| profile.model.clone());
-    let full_prompt = match &req.system_prompt {
-        Some(sys) if !sys.trim().is_empty() => format!("{sys}\n\n{}", req.prompt),
-        _ => req.prompt.clone(),
-    };
+    let full_prompt = req.prompt.clone();
 
     let mut body = json!({
         "title": req.title,
@@ -173,26 +170,76 @@ pub async fn run_ls(
         }
     }
 
-    let output = if summary.is_empty() {
-        format!(
-            "Antigravity conversation dispatched (id: {}). Open in Antigravity to inspect full transcript.",
-            conv_id.as_deref().unwrap_or("unknown")
-        )
-    } else {
+    let (transcript_reply, real_model, real_in, real_out) = conv_id
+        .as_deref()
+        .and_then(read_transcript_reply)
+        .unwrap_or((None, None, 0, 0));
+
+    let output = if let Some(reply) = transcript_reply {
+        reply
+    } else if !summary.is_empty() {
         format!(
             "[Antigravity conversation {}]\n{}",
             conv_id.as_deref().unwrap_or("unknown"),
             summary
         )
+    } else {
+        format!(
+            "Antigravity conversation dispatched (id: {}). Open in Antigravity to inspect full transcript.",
+            conv_id.as_deref().unwrap_or("unknown")
+        )
     };
 
     Ok(AdapterResponse {
-        tokens_in: estimate_tokens(&full_prompt),
-        tokens_out: estimate_tokens(&output),
+        tokens_in: if real_in > 0 { real_in } else { estimate_tokens(&full_prompt) },
+        tokens_out: if real_out > 0 { real_out } else { estimate_tokens(&output) },
         output,
-        model_used: model,
+        model_used: real_model.unwrap_or(model),
         external_id: conv_id,
     })
+}
+
+/// Read the real assistant reply, model ID, and token counts from Antigravity's transcript.jsonl.
+fn read_transcript_reply(conv_id: &str) -> Option<(Option<String>, Option<String>, u64, u64)> {
+    let home = dirs::home_dir()?;
+    let path = home
+        .join(".gemini")
+        .join("antigravity")
+        .join("brain")
+        .join(conv_id)
+        .join(".system_generated")
+        .join("logs")
+        .join("transcript.jsonl");
+    let raw = std::fs::read_to_string(path).ok()?;
+    let mut last_reply: Option<String> = None;
+    let mut last_model: Option<String> = None;
+    let mut total_in: u64 = 0;
+    let mut total_out: u64 = 0;
+
+    for line in raw.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if v.get("source").and_then(|s| s.as_str()) == Some("MODEL") {
+            if let Some(m) = v.get("model").and_then(|s| s.as_str()) {
+                last_model = Some(m.to_string());
+            }
+            if let Some(i) = v.get("input_tokens").and_then(|n| n.as_u64()) {
+                total_in += i;
+            }
+            if let Some(o) = v.get("output_tokens").and_then(|n| n.as_u64()) {
+                total_out += o;
+            }
+            if v.get("type").and_then(|t| t.as_str()) == Some("PLANNER_RESPONSE") {
+                if let Some(c) = v.get("content").and_then(|s| s.as_str()) {
+                    if !c.trim().is_empty() {
+                        last_reply = Some(c.trim().to_string());
+                    }
+                }
+            }
+        }
+    }
+    Some((last_reply, last_model, total_in, total_out))
 }
 
 pub async fn check_agy_profile(profile: &SubscriptionProfile) -> (bool, String) {
