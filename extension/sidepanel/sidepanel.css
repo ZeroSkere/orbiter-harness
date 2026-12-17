@@ -1,13 +1,17 @@
+/* ORBITER Harness Chrome Side Panel — Aligned to DESIGN_SYSTEM.md */
 :root {
   color-scheme: dark;
-  --bg: #0a0a0c;
-  --surface: #121215;
-  --surface-2: #18181d;
-  --text: #f4f4f5;
-  --muted: #8b919d;
-  --border: rgba(255, 255, 255, 0.1);
-  --accent: #f97316;
-  --err: #f87171;
+  --bg: #0d0f12;
+  --surface: #12151a;
+  --surface-2: #181c22;
+  --hover: #20252d;
+  --text: #e8ecf2;
+  --muted: #929ba8;
+  --tertiary: #66707e;
+  --border: #292f38;
+  --accent: #6489f5;
+  --accent-hover: #7a9bf7;
+  --err: #e06363;
   accent-color: var(--accent);
 }
 * { box-sizing: border-box; }
@@ -16,7 +20,7 @@ html, body {
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: "Inter", "Segoe UI Variable", system-ui, sans-serif;
+  font-family: "Inter", "Geist", "Segoe UI Variable", system-ui, sans-serif;
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }
@@ -34,13 +38,13 @@ html, body {
 .head-actions { display: flex; gap: 5px; }
 .brand { display: flex; align-items: center; gap: 8px; }
 .orbit-dot {
-  width: 17px; height: 17px; border-radius: 50%;
-  border: 1.5px solid var(--accent);
+  width: 17px; height: 17px; border-radius: 5px;
+  border: 1px solid rgba(100, 137, 245, 0.4);
+  background: rgba(100, 137, 245, 0.14);
   position: relative;
-  background: var(--bg);
 }
 .orbit-dot::after {
-  content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--text);
+  content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--accent);
 }
 .title { font-weight: 600; font-size: 11.5px; letter-spacing: 0.08em; }
 .sub { font-size: 10px; color: var(--muted); }
@@ -49,13 +53,13 @@ html, body {
   padding: 9px 10px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 7px;
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
 .tab-title { font-weight: 500; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab-url { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-url { font-size: 10.5px; color: var(--tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-actions { display: flex; gap: 5px; flex-wrap: wrap; }
 .messages {
   flex: 1;
@@ -67,15 +71,15 @@ html, body {
 }
 .msg {
   padding: 9px 11px;
-  border-radius: 10px;
+  border-radius: 7px;
   border: 1px solid var(--border);
   background: var(--surface);
   white-space: pre-wrap;
   line-height: 1.5;
   font-size: 12.5px;
 }
-.msg.user { background: var(--surface-2); align-self: flex-end; max-width: 90%; }
-.msg-meta { font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+.msg.user { border-left: 2px solid var(--accent); background: var(--surface-2); }
+.msg-meta { font-size: 10px; color: var(--tertiary); margin-bottom: 4px; }
 .composer {
   padding: 10px;
   border-top: 1px solid var(--border);
@@ -90,12 +94,12 @@ html, body {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
   padding: 8px 10px;
   font: inherit;
   outline: none;
 }
-.composer textarea:focus { border-color: rgba(255, 255, 255, 0.25); }
+.composer textarea:focus { border-color: var(--accent); }
 .composer-bar { display: flex; gap: 5px; align-items: center; }
 .composer-bar select {
   flex: 1;
@@ -103,7 +107,7 @@ html, body {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 5px;
   padding: 4px 6px;
   font: inherit;
   font-size: 11px;
@@ -113,14 +117,15 @@ html, body {
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: 5px;
   padding: 5px 9px;
   font: inherit;
   font-size: 11.5px;
   cursor: pointer;
 }
-.btn:hover { background: #222229; }
+.btn:hover { background: var(--hover); }
 .btn.small { padding: 3px 8px; font-size: 11px; }
-.btn.primary { background: #f4f4f5; color: #0a0a0c; border-color: #f4f4f5; font-weight: 600; }
-.btn.danger { color: var(--err); border-color: rgba(248, 113, 113, 0.3); background: rgba(248, 113, 113, 0.08); }
-.btn.active-mic { border-color: rgba(249, 115, 22, 0.7); color: #fdba74; background: rgba(249, 115, 22, 0.16); }
+.btn.primary { background: var(--accent); color: #0a0d14; border-color: var(--accent); font-weight: 600; }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.danger { color: var(--err); border-color: rgba(224, 99, 99, 0.3); background: rgba(224, 99, 99, 0.1); }
+.btn.active-mic { border-color: rgba(100, 137, 245, 0.7); color: var(--accent); background: rgba(100, 137, 245, 0.16); }

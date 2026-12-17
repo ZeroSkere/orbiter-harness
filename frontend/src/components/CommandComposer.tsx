@@ -1,10 +1,12 @@
-import { ArrowUp, GitBranch } from "lucide-react";
+import { ArrowUp, GitBranch, Square } from "lucide-react";
 import type { ProfileSnapshot, RecipeConfig } from "../lib/types";
 
 interface CommandComposerProps {
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
+  onStop: () => void;
+  isGenerating: boolean;
   subscriptions: ProfileSnapshot[];
   selectedSub: string;
   onSelectSub: (v: string) => void;
@@ -20,10 +22,15 @@ interface CommandComposerProps {
   sending: boolean;
 }
 
+const SELECT_CLS =
+  "h-7 shrink-0 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11.5px] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none";
+
 export function CommandComposer({
   value,
   onChange,
   onSend,
+  onStop,
+  isGenerating,
   subscriptions,
   selectedSub,
   onSelectSub,
@@ -39,13 +46,13 @@ export function CommandComposer({
   sending,
 }: CommandComposerProps) {
   return (
-    <div className="shrink-0 px-6 pb-4 pt-2">
+    <div className="shrink-0 border-t border-[var(--border-muted)] bg-[var(--bg-canvas)] px-6 py-3">
       <form
         onSubmit={(e) => {
           e.preventDefault();
           onSend();
         }}
-        className="mx-auto w-full max-w-[780px] rounded-2xl border border-white/10 bg-[#121215] p-3 transition focus-within:border-white/25"
+        className="mx-auto w-full max-w-[820px] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 transition focus-within:border-[var(--accent-border)]"
       >
         <textarea
           rows={2}
@@ -57,17 +64,18 @@ export function CommandComposer({
               onSend();
             }
           }}
-          placeholder="Message Orbiter Harness, run a worktree task, or type /compact…"
-          className="max-h-40 w-full resize-none bg-transparent px-1 text-[13.5px] leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+          placeholder="Instruct ORBITER, orchestrate a worktree task, or run /compact…"
+          className="max-h-36 w-full resize-none bg-transparent px-1.5 py-0.5 text-[13.5px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
         />
 
-        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+        <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--border-muted)] pt-2">
+          {/* Grouped Routing & Execution Controls */}
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
             <select
               value={selectedSub}
               onChange={(e) => onSelectSub(e.target.value)}
-              title="Subscription"
-              className="max-w-[148px] shrink-0 rounded-md border border-white/10 bg-[#0A0A0C] px-2 py-1 text-[11px] text-zinc-300 focus:border-white/25 focus:outline-none"
+              title="Subscription / Routing"
+              className={`${SELECT_CLS} max-w-[144px]`}
             >
               <option value="">Auto Failover</option>
               {subscriptions
@@ -83,7 +91,7 @@ export function CommandComposer({
               value={model}
               onChange={(e) => onSelectModel(e.target.value)}
               title="Model"
-              className="max-w-[146px] shrink-0 rounded-md border border-white/10 bg-[#0A0A0C] px-2 py-1 text-[11px] text-zinc-300 focus:border-white/25 focus:outline-none"
+              className={`${SELECT_CLS} max-w-[152px]`}
             >
               <option value="pro">Gemini 4 Neon (pro)</option>
               <option value="flash">Gemini 4 Hydrogen (flash)</option>
@@ -93,23 +101,25 @@ export function CommandComposer({
               <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
             </select>
 
+            <span className="h-4 w-px shrink-0 bg-[var(--border-subtle)]" />
+
             <select
               value={role}
               onChange={(e) => onSelectRole(e.target.value)}
-              title="Role"
-              className="shrink-0 rounded-md border border-white/10 bg-[#0A0A0C] px-2 py-1 text-[11px] text-zinc-400 focus:border-white/25 focus:outline-none"
+              title="Execution Mode / Role"
+              className={SELECT_CLS}
             >
-              <option value="coder">coder</option>
-              <option value="planner">planner</option>
-              <option value="reviewer">reviewer</option>
-              <option value="any">any</option>
+              <option value="coder">Mode: coder</option>
+              <option value="planner">Mode: planner</option>
+              <option value="reviewer">Mode: reviewer</option>
+              <option value="any">Mode: any</option>
             </select>
 
             <select
               value={recipe}
               onChange={(e) => onSelectRecipe(e.target.value)}
               title="Verification Gate"
-              className="max-w-[116px] shrink-0 rounded-md border border-white/10 bg-[#0A0A0C] px-2 py-1 text-[11px] text-zinc-400 focus:border-white/25 focus:outline-none"
+              className={`${SELECT_CLS} max-w-[116px]`}
             >
               <option value="">No gate</option>
               {recipes.map((r) => (
@@ -122,30 +132,45 @@ export function CommandComposer({
             <button
               type="button"
               onClick={() => onToggleWorktree(!useWorktree)}
-              title="Isolate task in a dedicated git worktree"
-              className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition ${
+              title="Isolate changes in a dedicated git worktree branch"
+              className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border px-2 text-[11.5px] transition ${
                 useWorktree
-                  ? "border-orange-500/50 bg-orange-500/15 text-orange-300"
-                  : "border-white/10 bg-[#0A0A0C] text-zinc-500 hover:text-zinc-300"
+                  ? "border-[var(--accent-border)] bg-[var(--accent-muted)] text-[var(--accent)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-tertiary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               }`}
             >
               <GitBranch className="h-3 w-3" />
-              Worktree
+              <span>Worktree</span>
             </button>
           </div>
 
+          {/* Submit / Stop */}
           <div className="flex shrink-0 items-center gap-2">
-            <span className="hidden font-mono text-[10px] text-zinc-600 sm:inline">
-              ↵ send
+            <span className="hidden font-mono text-[10px] text-[var(--text-tertiary)] sm:inline">
+              ↵
             </span>
-            <button
-              type="submit"
-              disabled={!value.trim() || sending}
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-100 text-[#0A0A0C] transition hover:bg-white disabled:opacity-30"
-              title="Send message (Enter)"
-            >
-              <ArrowUp className="h-4 w-4 stroke-[2.25]" />
-            </button>
+            {isGenerating ? (
+              <button
+                type="button"
+                onClick={onStop}
+                title="Stop generation (Esc × 2)"
+                aria-label="Stop generation"
+                className="flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[rgba(224,99,99,0.35)] bg-[var(--status-error-bg)] px-2.5 text-[11.5px] font-medium text-[var(--status-error)] transition hover:bg-[rgba(224,99,99,0.2)]"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" />
+                Stop
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!value.trim() || sending}
+                title="Send prompt (Enter)"
+                aria-label="Send prompt"
+                className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[#0A0D14] transition hover:bg-[var(--accent-hover)] disabled:opacity-35"
+              >
+                <ArrowUp className="h-4 w-4 stroke-[2.25]" />
+              </button>
+            )}
           </div>
         </div>
       </form>

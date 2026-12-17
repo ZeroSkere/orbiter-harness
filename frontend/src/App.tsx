@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PanelRight, Minimize2, Square } from "lucide-react";
+import { Folder, Minimize2, PanelRight, Square, X } from "lucide-react";
 import { api } from "./lib/api";
+import { loadPreferences, savePreferences } from "./lib/preferences";
 import type {
   AgyConversation,
   AuxTab,
@@ -17,18 +18,24 @@ import { SubscriptionsView } from "./components/SubscriptionsView";
 import { SwarmsView } from "./components/SwarmsView";
 import { WorktreesView } from "./components/WorktreesView";
 import { DetailModal, DispatchModal, LinkSubModal } from "./components/Modals";
+import { Badge, Button, ConfirmDialog } from "./components/ui";
 
 export default function App() {
+  const initialPrefs = useRef(loadPreferences()).current;
+
   const [data, setData] = useState<HarnessState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [agyConvs, setAgyConvs] = useState<AgyConversation[]>([]);
   const [worktrees, setWorktrees] = useState<WorktreeInfo[]>([]);
   const [events, setEvents] = useState<LiveEvent[]>([]);
   const [sseStatus, setSseStatus] = useState("connecting");
 
   const [view, setView] = useState<MainView>("chat");
-  const [auxTab, setAuxTab] = useState<AuxTab>("quota");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [auxOpen, setAuxOpen] = useState(true);
+  const [auxTab, setAuxTab] = useState<AuxTab>(initialPrefs.auxTab);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(initialPrefs.sidebarCollapsed);
+  const [auxOpen, setAuxOpen] = useState(initialPrefs.auxOpen);
+  const [auxWidth, setAuxWidth] = useState(initialPrefs.auxWidth);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
 
   const [prompt, setPrompt] = useState("");
@@ -41,22 +48,45 @@ export default function App() {
 
   const [linkSubOpen, setLinkSubOpen] = useState(false);
   const [dispatchOpen, setDispatchOpen] = useState(false);
-  const [detail, setDetail] = useState<{
+  const [detail, setDetail] = useState({
+    open: false,
+    title: "",
+    meta: "",
+    content: "",
+  });
+  const [confirmState, setConfirmState] = useState<{
     open: boolean;
     title: string;
-    meta: string;
-    content: string;
-  }>({ open: false, title: "", meta: "", content: "" });
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  }>({
+    open: false,
+    title: "",
+    message: "",
+    confirmLabel: "Confirm",
+    onConfirm: () => {},
+  });
 
   const lastEscRef = useRef(0);
+
+  // Persist UI preferences
+  useEffect(() => {
+    savePreferences({ sidebarCollapsed, auxOpen, auxWidth, auxTab });
+  }, [sidebarCollapsed, auxOpen, auxWidth, auxTab]);
 
   const refreshAll = useCallback(async () => {
     try {
       const next = await api.getState();
       setData(next);
+      setErrorBanner(null);
       setEvents((prev) => (prev.length ? prev : next.events || []));
       setActiveChatId((cur) => cur ?? next.chats[0]?.id ?? null);
-    } catch {}
+    } catch (e) {
+      setErrorBanner(e instanceof Error ? e.message : "Failed to reach local harness");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   const refreshAgy = useCallback(async () => {
@@ -90,18 +120,25 @@ export default function App() {
     return () => es.close();
   }, [refreshAll, refreshAgy, refreshWorktrees]);
 
-  const activeChat =
-    data?.chats.find((c) => c.id === activeChatId) ?? null;
+  const activeChat = data?.chats.find((c) => c.id === activeChatId) ?? null;
+  const isGenerating = Boolean(
+    activeChat?.messages.some((m) => m.status === "running") ||
+      (data?.session_quota?.active_runs ?? 0) > 0
+  );
 
   const handleNewChat = useCallback(async () => {
-    const created = await api.createChat({
-      subscription: selectedSub || null,
-      model,
-      agent_role: role,
-    });
-    setActiveChatId(created.id);
-    setView("chat");
-    await refreshAll();
+    try {
+      const created = await api.createChat({
+        subscription: selectedSub || null,
+        model,
+        agent_role: role,
+      });
+      setActiveChatId(created.id);
+      setView("chat");
+      await refreshAll();
+    } catch (e) {
+      setErrorBanner(e instanceof Error ? e.message : "Could not create session");
+    }
   }, [selectedSub, model, role, refreshAll]);
 
   const handleSend = useCallback(
@@ -138,24 +175,16 @@ export default function App() {
         });
         setView("chat");
         await refreshAll();
+      } catch (e) {
+        setErrorBanner(e instanceof Error ? e.message : "Failed to send message");
       } finally {
         setSending(false);
       }
     },
-    [
-      prompt,
-      sending,
-      activeChatId,
-      selectedSub,
-      model,
-      role,
-      recipe,
-      useWorktree,
-      refreshAll,
-    ]
+    [prompt, sending, activeChatId, selectedSub, model, role, recipe, useWorktree, refreshAll]
   );
 
-  // Global keyboard shortcuts (Ctrl+B sidebar, Ctrl+I inspector, N new chat, Esc×2 abort)
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
@@ -199,7 +228,7 @@ export default function App() {
   const ctxPct = activeChat?.context_pct ?? 0;
 
   return (
-    <div className="flex h-dvh w-screen overflow-hidden bg-[#0A0A0C] text-zinc-100">
+    <div className="flex h-dvh w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
@@ -214,11 +243,19 @@ export default function App() {
           setActiveChatId(id);
           setView("chat");
         }}
-        onDeleteChat={async (id) => {
-          await api.deleteChat(id);
-          if (activeChatId === id) setActiveChatId(null);
-          refreshAll();
-        }}
+        onRequestDeleteChat={(chat) =>
+          setConfirmState({
+            open: true,
+            title: "Delete Session",
+            message: `Delete "${chat.title}" and its message history? This cannot be undone.`,
+            confirmLabel: "Delete",
+            onConfirm: async () => {
+              await api.deleteChat(chat.id);
+              if (activeChatId === chat.id) setActiveChatId(null);
+              refreshAll();
+            },
+          })
+        }
         onNewChat={handleNewChat}
         agyConvs={agyConvs}
         quota={quota}
@@ -237,69 +274,92 @@ export default function App() {
       />
 
       {/* CENTER WORKSPACE */}
-      <main className="flex min-w-0 flex-1 flex-col bg-[#0A0A0C]">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#0E0E11] px-4">
+      <main className="flex min-w-0 flex-1 flex-col bg-[var(--bg-canvas)]">
+        {/* Context-Aware Topbar */}
+        <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4">
           <div className="flex min-w-0 items-center gap-2.5">
-            <h1 className="truncate text-[13px] font-medium text-zinc-100">
+            <h1 className="m-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
               {view === "chat"
-                ? activeChat?.title || "New Conversation"
+                ? activeChat?.title || "New Session"
                 : view === "subscriptions"
                   ? "Subscriptions"
                   : view === "swarms"
-                    ? "Swarm Runs"
-                    : "Git Worktrees"}
+                    ? "Runs"
+                    : "Worktrees"}
             </h1>
             <span
               title={data?.repo_path}
-              className="hidden max-w-[220px] truncate rounded border border-white/10 bg-[#151519] px-2 py-0.5 font-mono text-[10.5px] text-zinc-500 md:inline"
+              className="hidden max-w-[240px] items-center gap-1.5 truncate rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--text-tertiary)] md:inline-flex"
             >
-              {data?.repo_path || "."}
+              <Folder className="h-3 w-3 shrink-0" />
+              <span className="truncate">{data?.repo_path || "."}</span>
             </span>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="rounded-full border border-white/10 bg-[#151519] px-2 py-0.5 font-mono text-[10.5px] text-zinc-400 tabular-nums">
-              ctx {ctxPct}%
-            </span>
-            <button
-              onClick={async () => {
-                if (!activeChatId) return;
-                await api.compactChat(activeChatId);
-                refreshAll();
-              }}
-              title="Compact thread context (/compact)"
-              className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#151519] px-2 py-1 font-mono text-[11px] text-zinc-300 transition hover:bg-[#1D1D24]"
-            >
-              <Minimize2 className="h-3 w-3" /> /compact
-            </button>
-            <button
-              onClick={async () => {
-                await api.abortAll();
-                refreshAll();
-              }}
-              title="Abort all active workers (Esc × 2)"
-              className="inline-flex items-center gap-1 rounded-md border border-red-500/30 bg-red-500/10 px-2 py-1 text-[11px] font-medium text-red-400 transition hover:bg-red-500/20"
-            >
-              <Square className="h-2.5 w-2.5 fill-current" /> Stop
-            </button>
-            <button
+            {view === "chat" && (
+              <>
+                <Badge tone={ctxPct >= 75 ? "warning" : "neutral"}>ctx {ctxPct}%</Badge>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={async () => {
+                    if (!activeChatId) return;
+                    await api.compactChat(activeChatId);
+                    refreshAll();
+                  }}
+                  title="Compact conversation context (/compact)"
+                >
+                  <Minimize2 className="h-3 w-3" /> /compact
+                </Button>
+              </>
+            )}
+
+            {isGenerating && (
+              <Button
+                variant="danger"
+                size="xs"
+                onClick={async () => {
+                  await api.abortAll();
+                  refreshAll();
+                }}
+                title="Stop all running workers (Esc × 2)"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" /> Stop
+              </Button>
+            )}
+
+            <Button
+              variant={auxOpen ? "secondary" : "ghost"}
+              size="xs"
               onClick={() => setAuxOpen((o) => !o)}
               title="Toggle inspector (Ctrl+I)"
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition ${
-                auxOpen
-                  ? "border-white/20 bg-white/10 text-zinc-100"
-                  : "border-white/10 bg-[#151519] text-zinc-400 hover:text-zinc-200"
-              }`}
+              aria-label="Toggle inspector"
             >
               <PanelRight className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           </div>
         </header>
+
+        {errorBanner && (
+          <div className="flex items-center justify-between gap-2 border-b border-[rgba(224,99,99,0.3)] bg-[var(--status-error-bg)] px-4 py-1.5 text-[12px] text-[var(--status-error)]">
+            <span>{errorBanner}</span>
+            <button
+              type="button"
+              onClick={() => setErrorBanner(null)}
+              aria-label="Dismiss error"
+              className="rounded p-0.5 hover:bg-black/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {view === "chat" && (
           <>
             <ChatCanvas
               chat={activeChat}
+              loading={loading}
               onStarterPrompt={(p) => handleSend(p)}
               onOpenSubscriptions={() => setView("subscriptions")}
             />
@@ -307,6 +367,11 @@ export default function App() {
               value={prompt}
               onChange={setPrompt}
               onSend={() => handleSend()}
+              onStop={async () => {
+                await api.abortAll();
+                refreshAll();
+              }}
+              isGenerating={isGenerating}
               subscriptions={data?.subscriptions || []}
               selectedSub={selectedSub}
               onSelectSub={setSelectedSub}
@@ -343,11 +408,7 @@ export default function App() {
             onLogin={async (name) => {
               const res = await api.loginSubscription(name);
               setEvents((prev) => [
-                {
-                  kind: "auth",
-                  message: res.message,
-                  timestamp: new Date().toISOString(),
-                },
+                { kind: "auth", message: res.message, timestamp: new Date().toISOString() },
                 ...prev,
               ]);
               setAuxOpen(true);
@@ -357,10 +418,18 @@ export default function App() {
               await api.toggleSubscription(name);
               refreshAll();
             }}
-            onDelete={async (name) => {
-              await api.deleteSubscription(name);
-              refreshAll();
-            }}
+            onRequestDelete={(profile) =>
+              setConfirmState({
+                open: true,
+                title: "Remove Subscription",
+                message: `Remove "${profile.label}" (${profile.name}) and delete any stored keyring secret?`,
+                confirmLabel: "Remove",
+                onConfirm: async () => {
+                  await api.deleteSubscription(profile.name);
+                  refreshAll();
+                },
+              })
+            }
           />
         )}
 
@@ -401,16 +470,26 @@ export default function App() {
               await api.mergeWorktree(branch);
               refreshWorktrees();
             }}
-            onRemove={async (p, b) => {
-              await api.removeWorktree(p, b);
-              refreshWorktrees();
-            }}
+            onRequestRemove={(wt) =>
+              setConfirmState({
+                open: true,
+                title: "Prune Git Worktree",
+                message: `Remove worktree at "${wt.path}" and delete branch "${wt.branch}"? Uncommitted changes in that worktree will be lost.`,
+                confirmLabel: "Prune",
+                onConfirm: async () => {
+                  await api.removeWorktree(wt.path, wt.branch);
+                  refreshWorktrees();
+                },
+              })
+            }
           />
         )}
       </main>
 
       <InspectorPane
         open={auxOpen}
+        width={auxWidth}
+        onResizeWidth={setAuxWidth}
         tab={auxTab}
         onSelectTab={(t) => {
           setAuxTab(t);
@@ -493,6 +572,15 @@ export default function App() {
         meta={detail.meta}
         content={detail.content}
         onClose={() => setDetail((d) => ({ ...d, open: false }))}
+      />
+
+      <ConfirmDialog
+        open={confirmState.open}
+        title={confirmState.title}
+        message={confirmState.message}
+        confirmLabel={confirmState.confirmLabel}
+        onConfirm={confirmState.onConfirm}
+        onClose={() => setConfirmState((s) => ({ ...s, open: false }))}
       />
     </div>
   );
