@@ -2,6 +2,7 @@ mod browser_bridge;
 mod config;
 mod desktop;
 mod mcp;
+mod native_host;
 mod orchestrator;
 mod pool;
 mod server;
@@ -88,6 +89,15 @@ enum Commands {
     Doctor,
     /// Start Stdio MCP server (JSON-RPC 2.0) for Antigravity, Codex CLI, and OpenCode
     Mcp,
+    /// Run Chrome Native Messaging Host bridge (invoked by Chrome/Edge extension)
+    NativeHost {
+        #[arg(long)]
+        port: Option<u16>,
+    },
+    /// Register Chrome/Edge Native Messaging Host manifest for a loaded extension ID
+    InstallNativeHost {
+        extension_id: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -449,6 +459,19 @@ async fn run_async_command(
             Ok(())
         }
         Commands::Mcp => mcp::run_stdio_server(orch).await,
+        Commands::NativeHost { port } => {
+            let p = port.unwrap_or_else(|| orch.config.lock().unwrap().port);
+            native_host::run_native_host(p).await
+        }
+        Commands::InstallNativeHost { extension_id } => {
+            let manifest = native_host::install_native_host(&extension_id)?;
+            println!(
+                "Registered Chrome/Edge Native Messaging host '{}' at {}",
+                native_host::NATIVE_HOST_NAME,
+                manifest.display()
+            );
+            Ok(())
+        }
         Commands::App { .. } => unreachable!(),
     }
 }

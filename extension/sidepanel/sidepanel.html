@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark">
   <title>Orbiter Harness Side Panel</title>
   <link rel="stylesheet" href="sidepanel.css">
 </head>
@@ -17,7 +17,10 @@
           <div class="sub mono" id="conn-status">connecting…</div>
         </div>
       </div>
-      <button class="btn small" id="btn-sync" title="Sync active tab">Sync</button>
+      <div class="head-actions">
+        <button class="btn small" id="btn-sync" title="Sync active tab">Sync</button>
+        <button class="btn small danger" id="btn-stop" title="Abort all active workers">Stop</button>
+      </div>
     </header>
 
     <section class="tab-card" aria-label="Active browser tab">
@@ -25,14 +28,15 @@
       <div class="tab-url mono" id="tab-url">waiting for tab…</div>
       <div class="tab-actions">
         <button class="btn small" id="btn-attach">Attach Page</button>
-        <button class="btn small" id="btn-shot">Screenshot</button>
+        <button class="btn small" id="btn-marks">DOM [1..N]</button>
+        <button class="btn small" id="btn-shot">Shot</button>
       </div>
     </section>
 
     <div class="messages" id="messages" role="log" aria-live="polite"></div>
 
     <form class="composer" id="composer-form">
-      <textarea id="prompt" rows="3" placeholder="Ask Orbiter Harness about this page… (Enter to send)"></textarea>
+      <textarea id="prompt" rows="3" placeholder="Ask Orbiter Harness or click Mic to dictate… (Enter to send)"></textarea>
       <div class="composer-bar">
         <select id="sub-select" aria-label="Subscription">
           <option value="">Auto Failover</option>
@@ -41,6 +45,7 @@
           <option value="pro">Neon (pro)</option>
           <option value="flash">Hydrogen (flash)</option>
         </select>
+        <button type="button" class="btn small" id="btn-mic" title="Voice input (Web Speech API)">Mic</button>
         <button type="submit" class="btn primary">Send ↑</button>
       </div>
     </form>

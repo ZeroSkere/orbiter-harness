@@ -318,6 +318,13 @@ export function InspectorPane({
               </button>
               <button
                 type="button"
+                onClick={() => api.sendBrowserCommand({ action: "dom_map" }).catch(() => {})}
+                className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#151519] px-2 py-1 text-[10.5px] text-zinc-300 hover:bg-[#1C1C22]"
+              >
+                DOM [1..N]{browser?.dom_elements?.length ? ` (${browser.dom_elements.length})` : ""}
+              </button>
+              <button
+                type="button"
                 onClick={onBrowserShot}
                 className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#151519] px-2 py-1 text-[10.5px] text-zinc-300 hover:bg-[#1C1C22]"
               >

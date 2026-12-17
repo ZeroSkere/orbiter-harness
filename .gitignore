@@ -1,4 +1,5 @@
 /target
+/dist
 /.orbiter-worktrees
 /frontend/node_modules
 *.db

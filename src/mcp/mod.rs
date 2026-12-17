@@ -188,15 +188,21 @@ fn tool_definitions() -> Value {
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
+            "name": "browser_dom_map",
+            "description": "Request an interactive Set-of-Marks DOM map ([1]..[N], with password fields strictly redacted) from the connected Chrome Extension.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
             "name": "browser_act",
-            "description": "Send a live browser command (navigate, read_page, click, type, scroll, screenshot) to the connected Orbiter Harness Chrome Extension.",
+            "description": "Send a live browser command (navigate, read_page, dom_map, dom_click, dom_type, clear_marks, click, type, scroll, screenshot) to the connected Orbiter Harness Chrome Extension.",
             "inputSchema": {
                 "type": "object",
                 "required": ["action"],
                 "properties": {
-                    "action": { "type": "string", "enum": ["navigate", "read_page", "click", "type", "scroll", "screenshot"] },
+                    "action": { "type": "string", "enum": ["navigate", "read_page", "dom_map", "dom_click", "dom_type", "clear_marks", "click", "type", "scroll", "screenshot"] },
                     "url": { "type": "string" },
                     "selector": { "type": "string" },
+                    "element_id": { "type": "integer" },
                     "text": { "type": "string" },
                     "delta_y": { "type": "integer" }
                 }
@@ -273,6 +279,15 @@ async fn dispatch_tool(orch: &Orchestrator, name: &str, args: Value) -> Result<V
             }
         }
         "browser_read" => Ok(json!(orch.browser.get_state())),
+        "browser_dom_map" => {
+            let cmd = orch
+                .browser
+                .enqueue_command("dom_map".to_string(), None, None, None, None, None);
+            Ok(json!({
+                "queued_command": cmd,
+                "cached_elements": orch.browser.get_state().dom_elements,
+            }))
+        }
         "browser_act" => {
             let action = args
                 .get("action")
@@ -283,6 +298,7 @@ async fn dispatch_tool(orch: &Orchestrator, name: &str, args: Value) -> Result<V
                 action,
                 args.get("url").and_then(|v| v.as_str()).map(String::from),
                 args.get("selector").and_then(|v| v.as_str()).map(String::from),
+                args.get("element_id").and_then(|v| v.as_u64()).map(|n| n as u32),
                 args.get("text").and_then(|v| v.as_str()).map(String::from),
                 args.get("delta_y").and_then(|v| v.as_i64()).map(|n| n as i32),
             );

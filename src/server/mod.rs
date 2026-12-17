@@ -745,6 +745,7 @@ struct EnqueueBrowserCmd {
     action: String,
     url: Option<String>,
     selector: Option<String>,
+    element_id: Option<u32>,
     text: Option<String>,
     delta_y: Option<i32>,
 }
@@ -757,6 +758,7 @@ async fn api_browser_enqueue(
         body.action,
         body.url,
         body.selector,
+        body.element_id,
         body.text,
         body.delta_y,
     );

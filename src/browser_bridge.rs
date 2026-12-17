@@ -4,6 +4,17 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DomElement {
+    pub id: u32,
+    pub tag: String,
+    pub role: String,
+    pub label: String,
+    pub selector: String,
+    #[serde(default)]
+    pub redacted: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct BrowserTabState {
     pub connected: bool,
@@ -15,17 +26,21 @@ pub struct BrowserTabState {
     pub selection: String,
     pub text_preview: String,
     pub screenshot_data_url: Option<String>,
+    #[serde(default)]
+    pub dom_elements: Vec<DomElement>,
     pub last_seen: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserCommand {
     pub id: String,
-    pub action: String, // "navigate" | "read_page" | "click" | "type" | "scroll" | "screenshot"
+    pub action: String, // "navigate" | "read_page" | "dom_map" | "dom_click" | "dom_type" | "clear_marks" | "click" | "type" | "scroll" | "screenshot"
     #[serde(default)]
     pub url: Option<String>,
     #[serde(default)]
     pub selector: Option<String>,
+    #[serde(default)]
+    pub element_id: Option<u32>,
     #[serde(default)]
     pub text: Option<String>,
     #[serde(default)]
@@ -46,6 +61,8 @@ pub struct BrowserCommandResult {
     pub text_preview: Option<String>,
     #[serde(default)]
     pub screenshot_data_url: Option<String>,
+    #[serde(default)]
+    pub dom_elements: Option<Vec<DomElement>>,
     pub finished_at: String,
 }
 
@@ -73,6 +90,9 @@ impl BrowserBridge {
         if next.screenshot_data_url.is_none() {
             next.screenshot_data_url = inner.state.screenshot_data_url.clone();
         }
+        if next.dom_elements.is_empty() && !inner.state.dom_elements.is_empty() && next.url == inner.state.url {
+            next.dom_elements = inner.state.dom_elements.clone();
+        }
         inner.state = next.clone();
         next
     }
@@ -87,6 +107,7 @@ impl BrowserBridge {
         action: String,
         url: Option<String>,
         selector: Option<String>,
+        element_id: Option<u32>,
         text: Option<String>,
         delta_y: Option<i32>,
     ) -> BrowserCommand {
@@ -95,6 +116,7 @@ impl BrowserBridge {
             action,
             url,
             selector,
+            element_id,
             text,
             delta_y,
             created_at: Utc::now().to_rfc3339(),
@@ -126,6 +148,9 @@ impl BrowserBridge {
         }
         if let Some(shot) = &res.screenshot_data_url {
             inner.state.screenshot_data_url = Some(shot.clone());
+        }
+        if let Some(els) = &res.dom_elements {
+            inner.state.dom_elements = els.clone();
         }
         inner.state.connected = true;
         inner.state.last_seen = Some(res.finished_at.clone());

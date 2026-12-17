@@ -1,7 +1,8 @@
-// Orbiter Harness MV3 Service Worker
+// Orbiter Harness MV3 Service Worker v0.5
 // Follows Chrome Extensions MV3 rules: async/await, chrome.alarms, chrome.storage.local, setPanelBehavior.
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:4747";
+const NATIVE_HOST_NAME = "com.zeroskere.orbiter_harness";
 const ALARM_NAME = "orbiter-bridge-poll";
 
 async function getBaseUrl() {
@@ -42,6 +43,13 @@ async function getActiveTab() {
   return tab || null;
 }
 
+async function ensureDomScript(tabId) {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: ["content/orbiter-dom.js"],
+  });
+}
+
 async function extractTabContext(tabId) {
   try {
     const [res] = await chrome.scripting.executeScript({
@@ -55,6 +63,15 @@ async function extractTabContext(tabId) {
     return res?.result || { selection: "", text_preview: "" };
   } catch {
     return { selection: "", text_preview: "" };
+  }
+}
+
+async function tryNativeSend(message) {
+  if (!chrome.runtime.sendNativeMessage) return null;
+  try {
+    return await chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, message);
+  } catch {
+    return null;
   }
 }
 
@@ -84,16 +101,22 @@ async function syncActiveTab(includeScreenshot = false) {
     screenshot_data_url: screenshot,
   };
 
+  let ok = false;
   try {
-    await fetch(`${baseUrl}/api/browser/heartbeat`, {
+    const r = await fetch(`${baseUrl}/api/browser/heartbeat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    await chrome.action.setBadgeText({ text: "ON" });
-    await chrome.action.setBadgeBackgroundColor({ color: "#F97316" });
+    ok = r.ok;
   } catch {
-    await chrome.action.setBadgeText({ text: "" });
+    const nativeResp = await tryNativeSend({ type: "heartbeat", payload });
+    ok = Boolean(nativeResp?.ok);
+  }
+
+  await chrome.action.setBadgeText({ text: ok ? "ON" : "" });
+  if (ok) {
+    await chrome.action.setBadgeBackgroundColor({ color: "#F97316" });
   }
   return payload;
 }
@@ -103,11 +126,13 @@ async function pollAndExecuteCommands() {
   let cmds = [];
   try {
     const resp = await fetch(`${baseUrl}/api/browser/commands`);
-    if (!resp.ok) return;
-    const data = await resp.json();
-    cmds = data.commands || [];
+    if (resp.ok) {
+      const data = await resp.json();
+      cmds = data.commands || [];
+    }
   } catch {
-    return;
+    const nativeResp = await tryNativeSend({ type: "poll" });
+    cmds = nativeResp?.commands || [];
   }
 
   for (const cmd of cmds) {
@@ -118,7 +143,9 @@ async function pollAndExecuteCommands() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(result),
       });
-    } catch {}
+    } catch {
+      await tryNativeSend({ type: "result", payload: result });
+    }
   }
 }
 
@@ -145,6 +172,59 @@ async function runBrowserCommand(cmd) {
         finished_at: new Date().toISOString(),
       };
     }
+    if (cmd.action === "dom_map") {
+      await ensureDomScript(tab.id);
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: async () => await window.__orbiterDom.domMap(true),
+      });
+      const elements = res?.result || [];
+      return {
+        command_id: cmd.id,
+        ok: true,
+        message: `Mapped ${elements.length} interactive DOM elements`,
+        title: tab.title || "",
+        url: tab.url || "",
+        dom_elements: elements,
+        finished_at: new Date().toISOString(),
+      };
+    }
+    if (cmd.action === "clear_marks") {
+      await ensureDomScript(tab.id);
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => window.__orbiterDom.clearMarks(),
+      });
+      return { command_id: cmd.id, ok: true, message: "Cleared DOM marks", finished_at: new Date().toISOString() };
+    }
+    if (cmd.action === "dom_click" || cmd.action === "click") {
+      await ensureDomScript(tab.id);
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        args: [cmd.element_id ?? null, cmd.selector ?? null],
+        func: (elId, sel) => window.__orbiterDom.click(elId, sel),
+      });
+      return {
+        command_id: cmd.id,
+        ok: Boolean(res?.result?.ok),
+        message: res?.result?.message || "done",
+        finished_at: new Date().toISOString(),
+      };
+    }
+    if (cmd.action === "dom_type" || cmd.action === "type") {
+      await ensureDomScript(tab.id);
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        args: [cmd.element_id ?? null, cmd.selector ?? null, cmd.text || ""],
+        func: (elId, sel, text) => window.__orbiterDom.type(elId, sel, text),
+      });
+      return {
+        command_id: cmd.id,
+        ok: Boolean(res?.result?.ok),
+        message: res?.result?.message || "done",
+        finished_at: new Date().toISOString(),
+      };
+    }
     if (cmd.action === "screenshot") {
       const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 72 });
       return {
@@ -156,35 +236,6 @@ async function runBrowserCommand(cmd) {
         screenshot_data_url: shot,
         finished_at: new Date().toISOString(),
       };
-    }
-    if (cmd.action === "click" && cmd.selector) {
-      const [res] = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        args: [cmd.selector],
-        func: (sel) => {
-          const el = document.querySelector(sel);
-          if (!el) return { ok: false, msg: `Element not found: ${sel}` };
-          el.click();
-          return { ok: true, msg: `Clicked ${sel}` };
-        },
-      });
-      return { command_id: cmd.id, ok: Boolean(res?.result?.ok), message: res?.result?.msg || "done", finished_at: new Date().toISOString() };
-    }
-    if (cmd.action === "type" && cmd.selector) {
-      const [res] = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        args: [cmd.selector, cmd.text || ""],
-        func: (sel, text) => {
-          const el = document.querySelector(sel);
-          if (!el) return { ok: false, msg: `Input not found: ${sel}` };
-          el.focus();
-          el.value = text;
-          el.dispatchEvent(new Event("input", { bubbles: true }));
-          el.dispatchEvent(new Event("change", { bubbles: true }));
-          return { ok: true, msg: `Typed into ${sel}` };
-        },
-      });
-      return { command_id: cmd.id, ok: Boolean(res?.result?.ok), message: res?.result?.msg || "done", finished_at: new Date().toISOString() };
     }
     if (cmd.action === "scroll") {
       await chrome.scripting.executeScript({
@@ -205,6 +256,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message.type === "SYNC_TAB") {
       const data = await syncActiveTab(Boolean(message.screenshot));
       sendResponse({ ok: true, data });
+      return;
+    }
+    if (message.type === "DOM_MAP") {
+      const res = await runBrowserCommand({ id: "local", action: message.clear ? "clear_marks" : "dom_map" });
+      sendResponse(res);
       return;
     }
     if (message.type === "POLL_NOW") {

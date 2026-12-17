@@ -107,6 +107,15 @@ export interface WorktreeInfo {
   diff_stat: string;
 }
 
+export interface DomElement {
+  id: number;
+  tag: string;
+  role: string;
+  label: string;
+  selector: string;
+  redacted?: boolean;
+}
+
 export interface BrowserTabState {
   connected: boolean;
   extension_version?: string | null;
@@ -117,6 +126,7 @@ export interface BrowserTabState {
   selection: string;
   text_preview: string;
   screenshot_data_url?: string | null;
+  dom_elements?: DomElement[];
   last_seen?: string | null;
 }
 

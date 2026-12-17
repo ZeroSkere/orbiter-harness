@@ -1,14 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Orbiter Harness — Antigravity Side Panel",
-  "version": "0.3.0",
-  "description": "Connect Chrome/Edge directly to Orbiter Harness (Rust) for multi-subscription Antigravity chat, page context capture, and live agent browser actions.",
+  "version": "0.5.0",
+  "description": "Connect Chrome/Edge directly to Orbiter Harness (Rust) for multi-subscription Antigravity chat, voice commands, Set-of-Marks DOM mapping, and live agent actions.",
   "permissions": [
     "sidePanel",
     "tabs",
     "scripting",
     "storage",
     "alarms"
+  ],
+  "optional_permissions": [
+    "nativeMessaging"
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
