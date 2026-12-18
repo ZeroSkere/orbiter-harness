@@ -1,4 +1,6 @@
+mod agent;
 mod browser_bridge;
+mod cli_tui;
 mod config;
 mod desktop;
 mod mcp;
@@ -45,6 +47,9 @@ enum Commands {
     App {
         #[arg(long)]
         port: Option<u16>,
+        /// Start minimized in the Windows System Tray (background mode)
+        #[arg(long, alias = "tray")]
+        background: bool,
     },
     /// Start the local web dashboard & SSE server without a native window
     Web {
@@ -53,6 +58,88 @@ enum Commands {
         #[arg(long)]
         open: bool,
     },
+    /// Launch the interactive Hermes-style CLI chat with dot-matrix ORBITER banner
+    #[command(alias = "cli", alias = "tui")]
+    Chat {
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        subscription: Option<String>,
+        #[arg(long, default_value = "coder")]
+        role: String,
+        /// Print the dot-matrix banner & status card and exit
+        #[arg(long)]
+        banner: bool,
+        /// Start with the autonomous coding agent enabled for every message
+        #[arg(long)]
+        agent: bool,
+    },
+    /// Autonomous coding agent: loops (read/edit files, run commands) until the goal is done AND verified
+    #[command(alias = "agent")]
+    Code {
+        /// The goal in plain words (no quotes needed)
+        #[arg(required = true, num_args = 1..)]
+        goal: Vec<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        subscription: Option<String>,
+        #[arg(long, default_value = "coder")]
+        role: String,
+        /// Maximum loop iterations (model turns)
+        #[arg(long, default_value_t = 40)]
+        max_iters: u32,
+        /// Command that must pass before the agent may finish (repeatable)
+        #[arg(long)]
+        verify: Vec<String>,
+        /// Approval policy: auto | ask | ro (default: ask before running commands)
+        #[arg(long)]
+        approve: Option<String>,
+        /// Shortcut for --approve auto
+        #[arg(long, short = 'y')]
+        yes: bool,
+        /// Work inside an isolated git worktree branch
+        #[arg(long)]
+        worktree: bool,
+    },
+    /// Persistent loop: keep iterating until a command succeeds, e.g. `orb loop fix the tests --until "cargo test"`
+    Loop {
+        #[arg(required = true, num_args = 1..)]
+        goal: Vec<String>,
+        /// Command that must succeed for the loop to end (repeatable)
+        #[arg(long, required = true)]
+        until: Vec<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        subscription: Option<String>,
+        #[arg(long, default_value_t = 100)]
+        max_iters: u32,
+        /// Ask before running commands (loops run unattended by default)
+        #[arg(long)]
+        ask: bool,
+        #[arg(long)]
+        worktree: bool,
+    },
+    /// Quick single-turn question from the terminal (alias for `run` with clean output)
+    Ask {
+        /// Prompt words (no quotes required)
+        #[arg(required = true, num_args = 1..)]
+        prompt: Vec<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        subscription: Option<String>,
+    },
+    /// Control your active Chrome tab directly from CLI via the Orbiter extension
+    Browser {
+        /// Action or URL: navigate, dom, shot, read, scroll, click, or a URL directly
+        action: String,
+        /// Optional argument (URL, element id, selector, or scroll px)
+        arg: Option<String>,
+    },
+    /// Show live status card (Antigravity LS, Tray server, Chrome extension, subscriptions)
+    Status,
     /// Run a single task through the multi-subscription router (with automatic 429 failover)
     Run {
         prompt: String,
@@ -147,15 +234,18 @@ fn main() -> Result<()> {
     let store = Store::open(&db_path())?;
     let orch = Orchestrator::new(cfg.clone(), store);
 
-    match cli.command.unwrap_or(Commands::App { port: None }) {
-        Commands::App { port } => {
+    match cli.command.unwrap_or(Commands::App {
+        port: None,
+        background: false,
+    }) {
+        Commands::App { port, background } => {
             let bind_port = port.unwrap_or(cfg.port);
             let rt = tokio::runtime::Runtime::new()?;
-            desktop::launch_native_window_with_bridge(|bridge| {
+            desktop::launch_native_window_with_bridge(background, |bridge| {
                 let (addr, _server_handle) =
                     rt.block_on(server::start_server(orch, repo_root, bind_port, bridge))?;
                 let url = format!("http://{addr}");
-                println!("Orbiter Harness native app running at {url}");
+                println!("Orbiter Harness native app running at {url} (tray enabled)");
                 Ok(url)
             })?;
             Ok(())
@@ -185,6 +275,135 @@ async fn run_async_command(
             }
             tokio::signal::ctrl_c().await?;
             handle.abort();
+            Ok(())
+        }
+        Commands::Chat {
+            model,
+            subscription,
+            role,
+            banner,
+            agent,
+        } => {
+            cli_tui::run_interactive_cli(orch, repo_root, model, subscription, role, banner, agent)
+                .await
+        }
+        Commands::Code {
+            goal,
+            model,
+            subscription,
+            role,
+            max_iters,
+            verify,
+            approve,
+            yes,
+            worktree,
+        } => {
+            let policy = if yes {
+                agent::tools::ApprovalPolicy::Auto
+            } else if let Some(a) = approve {
+                agent::tools::ApprovalPolicy::parse(&a)
+                    .with_context(|| format!("unknown approval policy '{a}' (use auto | ask | ro)"))?
+            } else {
+                agent::tools::ApprovalPolicy::AskCommands
+            };
+            let running = cli_tui::start_ctrl_c_guard(&orch);
+            running.store(true, std::sync::atomic::Ordering::Relaxed);
+            let rec = cli_tui::run_agent_cli(
+                &orch,
+                &repo_root,
+                cli_tui::AgentCliOpts {
+                    goal: goal.join(" "),
+                    model,
+                    subscription,
+                    role,
+                    max_iterations: max_iters,
+                    verify,
+                    policy,
+                    worktree,
+                },
+            )
+            .await?;
+            if rec.status != "done" {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        Commands::Loop {
+            goal,
+            until,
+            model,
+            subscription,
+            max_iters,
+            ask,
+            worktree,
+        } => {
+            let running = cli_tui::start_ctrl_c_guard(&orch);
+            running.store(true, std::sync::atomic::Ordering::Relaxed);
+            let rec = cli_tui::run_agent_cli(
+                &orch,
+                &repo_root,
+                cli_tui::AgentCliOpts {
+                    goal: goal.join(" "),
+                    model,
+                    subscription,
+                    role: "coder".to_string(),
+                    max_iterations: max_iters,
+                    verify: until,
+                    policy: if ask {
+                        agent::tools::ApprovalPolicy::AskCommands
+                    } else {
+                        agent::tools::ApprovalPolicy::Auto
+                    },
+                    worktree,
+                },
+            )
+            .await?;
+            if rec.status != "done" {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        Commands::Ask {
+            prompt,
+            model,
+            subscription,
+        } => {
+            let joined = prompt.join(" ");
+            let spec = TaskSpec {
+                title: joined.chars().take(48).collect(),
+                prompt: joined,
+                role: "coder".to_string(),
+                subscription,
+                model,
+                repo_path: Some(repo_root.to_string_lossy().to_string()),
+                use_worktree: false,
+                recipe: None,
+                gates: vec![],
+                max_gate_retries: None,
+            };
+            let rec = orch.run_task_sync(spec).await?;
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&rec)?);
+            } else if !rec.output.is_empty() {
+                println!("\n{}\n", rec.output);
+                println!(
+                    "\x1b[2m{} · {} · {} tok · {:.1}s\x1b[0m",
+                    rec.subscription.as_deref().unwrap_or("auto"),
+                    rec.model.as_deref().unwrap_or("default"),
+                    rec.tokens_in + rec.tokens_out,
+                    rec.latency_ms as f64 / 1000.0
+                );
+            } else if let Some(err) = rec.error {
+                eprintln!("Error: {err}");
+            }
+            Ok(())
+        }
+        Commands::Browser { action, arg } => {
+            let port = orch.config.lock().unwrap().port;
+            cli_tui::run_browser_cli_action(port, &action, arg.as_deref()).await
+        }
+        Commands::Status => {
+            cli_tui::print_status_card(&orch, &repo_root).await;
             Ok(())
         }
         Commands::Run {

@@ -189,7 +189,7 @@ $("#composer-form").addEventListener("submit", async (e) => {
 setInterval(async () => {
   await chrome.runtime.sendMessage({ type: "POLL_NOW" }).catch(() => {});
   await loadState();
-}, 2500);
+}, 900);
 
 await syncTab(false);
 await loadState();

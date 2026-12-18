@@ -1,11 +1,14 @@
+use crate::agent::tools::ApprovalPolicy;
+use crate::agent::{AgentConfig, AgentEvent};
 use crate::browser_bridge::{BrowserCommandResult, BrowserTabState};
 use crate::config::{
-    detect_orbiter_exe, ensure_profile_dir, save_config, ProviderKind, RoutingStrategy,
+    detect_orbiter_exe, ensure_profile_dir, save_config, GateConfig, ProviderKind, RoutingStrategy,
     SubscriptionProfile,
 };
 use crate::desktop::{DesktopBridge, NativeBrowserCmd};
 use crate::orchestrator::{worktree, Orchestrator, TaskSpec};
 use crate::pool::adapters::antigravity::list_ls_conversations;
+use crate::pool::adapters::ToolCallTrace;
 use crate::pool::keyring;
 use crate::store::{ChatMessage, ChatThread};
 use anyhow::Result;
@@ -48,6 +51,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/chats/:id/messages", post(api_send_chat_message))
         .route("/api/chats/:id/compact", post(api_compact_chat))
         .route("/api/runs", post(api_create_run))
+        .route("/api/agent/runs", post(api_create_agent_run))
         .route("/api/runs/:id", get(api_get_run))
         .route("/api/runs/:id/abort", post(api_abort_run))
         .route("/api/abort-all", post(api_abort_all))
@@ -254,6 +258,11 @@ struct SendMessagePayload {
     role: Option<String>,
     use_worktree: Option<bool>,
     recipe: Option<String>,
+    /// Run as an autonomous coding agent (loop until done) instead of a single chat turn.
+    agent: Option<bool>,
+    /// Commands that must pass before the agent may finish.
+    verify: Option<Vec<String>>,
+    max_iterations: Option<u32>,
 }
 
 async fn api_send_chat_message(
@@ -289,8 +298,40 @@ async fn api_send_chat_message(
     chat.model = model_override.clone();
     chat.agent_role = role.clone();
 
-    // Build conversational context from recent turns (last 6 messages)
     let mut context_prompt = String::new();
+    // If the Chrome extension bridge is connected, give the agent live tab context + browser control protocol
+    let browser_state = st.orch.browser.get_state();
+    if browser_state.connected {
+        context_prompt.push_str(
+            "You are connected to the user's live Chromium browser via the Orbiter Harness Chrome Extension.\n",
+        );
+        context_prompt.push_str(&format!(
+            "Active Tab: \"{}\" ({})\n",
+            browser_state.title, browser_state.url
+        ));
+        if !browser_state.dom_elements.is_empty() {
+            context_prompt.push_str("Visible DOM controls [id]:\n");
+            for el in browser_state.dom_elements.iter().take(25) {
+                context_prompt.push_str(&format!(
+                    "  [{}] {} ({}): {}\n",
+                    el.id, el.tag, el.role, el.label
+                ));
+            }
+        }
+        context_prompt.push_str(
+            "When the user asks you to navigate, open a website, click, type, scroll, inspect DOM, or take a screenshot in their browser, emit one or more action blocks in your response:\n\
+[BROWSER_ACTION]{\"action\":\"navigate\",\"url\":\"https://example.com\"}[/BROWSER_ACTION]\n\
+[BROWSER_ACTION]{\"action\":\"dom_map\"}[/BROWSER_ACTION]\n\
+[BROWSER_ACTION]{\"action\":\"dom_click\",\"element_id\":3}[/BROWSER_ACTION]\n\
+[BROWSER_ACTION]{\"action\":\"dom_type\",\"element_id\":5,\"text\":\"hello\"}[/BROWSER_ACTION]\n\
+[BROWSER_ACTION]{\"action\":\"scroll\",\"delta_y\":500}[/BROWSER_ACTION]\n\
+[BROWSER_ACTION]{\"action\":\"screenshot\"}[/BROWSER_ACTION]\n\
+Orbiter Harness will execute those blocks immediately on the user's active browser tab.\n\n",
+        );
+    }
+
+    let history_start = context_prompt.len();
+    // Build conversational context from recent turns (last 6 messages)
     let history_slice = if chat.messages.len() > 6 {
         &chat.messages[chat.messages.len() - 6..]
     } else {
@@ -305,6 +346,7 @@ async fn api_send_chat_message(
         context_prompt.push_str("\nCurrent user request:\n");
     }
     context_prompt.push_str(&body.content);
+    let agent_goal = context_prompt[history_start..].to_string();
 
     let user_msg = ChatMessage {
         id: Uuid::new_v4().to_string(),
@@ -363,22 +405,104 @@ async fn api_send_chat_message(
         max_gate_retries: None,
     };
 
+    let agent_cfg = if body.agent.unwrap_or(false) {
+        Some(make_agent_cfg(
+            agent_goal,
+            PathBuf::from(&chat.repo_path),
+            Some(chat.title.clone()),
+            spec.subscription.clone(),
+            spec.model.clone(),
+            spec.role.clone(),
+            spec.use_worktree,
+            body.verify.clone().unwrap_or_default(),
+            body.max_iterations,
+        ))
+    } else {
+        None
+    };
+
     let orch = st.orch.clone();
+    let browser = st.orch.browser.clone();
     let cid = chat.id.clone();
     let mid = assistant_msg_id.clone();
     tokio::spawn(async move {
-        let res = orch.run_task_sync(spec).await;
+        let res = if let Some(cfg) = agent_cfg {
+            let orch_live = orch.clone();
+            let cid_live = cid.clone();
+            let mid_live = mid.clone();
+            let mut live_calls: Vec<ToolCallTrace> = Vec::new();
+            let mut last_call = String::new();
+            let mut on_event = move |ev: AgentEvent| {
+                update_chat_progress(&orch_live, &cid_live, &mid_live, &mut live_calls, &mut last_call, &ev);
+            };
+            orch.run_agent(cfg, &mut on_event, None).await
+        } else {
+            orch.run_task_sync(spec).await
+        };
         if let Ok(Some(mut latest)) = orch.store.get_chat(&cid) {
             match res {
                 Ok(rec) => {
+                    let mut final_output = if !rec.output.is_empty() {
+                        rec.output.clone()
+                    } else if let Some(err) = &rec.error {
+                        format!("**Error:** {err}")
+                    } else {
+                        "(empty response)".to_string()
+                    };
+                    let mut all_tool_calls = rec.tool_calls.clone();
+
+                    // Execute any [BROWSER_ACTION]{...}[/BROWSER_ACTION] blocks emitted by the agent
+                    let actions = parse_browser_actions(&final_output);
+                    if !actions.is_empty() {
+                        let mut exec_notes = Vec::new();
+                        for act in actions {
+                            let cmd = browser.enqueue_command(
+                                act.action.clone(),
+                                act.url.clone(),
+                                act.selector.clone(),
+                                act.element_id,
+                                act.text.clone(),
+                                act.delta_y,
+                            );
+                            let mut cmd_result = None;
+                            for _ in 0..32 {
+                                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                                if let Some(r) = browser.get_result(&cmd.id) {
+                                    cmd_result = Some(r);
+                                    break;
+                                }
+                            }
+                            let summary = match cmd_result {
+                                Some(r) if r.ok => format!(
+                                    "Browser `{}` -> OK ({})",
+                                    act.action,
+                                    r.url.unwrap_or(r.message)
+                                ),
+                                Some(r) => {
+                                    format!("Browser `{}` -> Error: {}", act.action, r.message)
+                                }
+                                None => format!(
+                                    "Browser `{}` queued (extension polling)",
+                                    act.action
+                                ),
+                            };
+                            all_tool_calls.push(crate::pool::adapters::ToolCallTrace {
+                                name: format!("browser.{}", act.action),
+                                summary: summary.clone(),
+                            });
+                            exec_notes.push(summary);
+                        }
+                        final_output = strip_browser_action_tags(&final_output);
+                        if !exec_notes.is_empty() {
+                            if !final_output.is_empty() {
+                                final_output.push_str("\n\n");
+                            }
+                            final_output.push_str(&exec_notes.join("\n"));
+                        }
+                    }
+
                     if let Some(m) = latest.messages.iter_mut().find(|m| m.id == mid) {
-                        m.content = if !rec.output.is_empty() {
-                            rec.output.clone()
-                        } else if let Some(err) = &rec.error {
-                            format!("**Error:** {err}")
-                        } else {
-                            "(empty response)".to_string()
-                        };
+                        m.content = final_output;
                         m.subscription = rec.subscription.clone();
                         m.model = rec.model.clone();
                         m.tokens_in = rec.tokens_in;
@@ -389,7 +513,7 @@ async fn api_send_chat_message(
                         m.branch = rec.branch.clone();
                         m.gate_status = Some(rec.gate_status.clone());
                         m.thinking = rec.thinking.clone();
-                        m.tool_calls = rec.tool_calls.clone();
+                        m.tool_calls = all_tool_calls;
                     }
                     latest.total_tokens_in += rec.tokens_in;
                     latest.total_tokens_out += rec.tokens_out;
@@ -793,4 +917,200 @@ async fn api_browser_native(
     } else {
         Json(json!({ "ok": false, "native": false }))
     }
+}
+
+#[derive(Debug, Deserialize)]
+struct ParsedBrowserAction {
+    action: String,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    selector: Option<String>,
+    #[serde(default)]
+    element_id: Option<u32>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    delta_y: Option<i32>,
+}
+
+fn parse_browser_actions(text: &str) -> Vec<ParsedBrowserAction> {
+    const START: &str = "[BROWSER_ACTION]";
+    const END: &str = "[/BROWSER_ACTION]";
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(s) = rest.find(START) {
+        let after_start = &rest[s + START.len()..];
+        let Some(e) = after_start.find(END) else {
+            break;
+        };
+        let raw_json = after_start[..e].trim();
+        if let Ok(parsed) = serde_json::from_str::<ParsedBrowserAction>(raw_json) {
+            out.push(parsed);
+        }
+        rest = &after_start[e + END.len()..];
+    }
+    out
+}
+
+fn strip_browser_action_tags(text: &str) -> String {
+    const START: &str = "[BROWSER_ACTION]";
+    const END: &str = "[/BROWSER_ACTION]";
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(s) = rest.find(START) {
+        result.push_str(&rest[..s]);
+        let after_start = &rest[s + START.len()..];
+        if let Some(e) = after_start.find(END) {
+            rest = &after_start[e + END.len()..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    result.push_str(rest);
+    result.trim().to_string()
+}
+
+// --- Coding agent (autonomous loop) ---
+
+#[allow(clippy::too_many_arguments)]
+fn make_agent_cfg(
+    goal: String,
+    repo: PathBuf,
+    title: Option<String>,
+    subscription: Option<String>,
+    model: Option<String>,
+    role: String,
+    use_worktree: bool,
+    verify: Vec<String>,
+    max_iterations: Option<u32>,
+) -> AgentConfig {
+    let mut cfg = AgentConfig::new(goal, repo);
+    cfg.title = title;
+    cfg.subscription = subscription;
+    cfg.model = model;
+    cfg.role = role;
+    cfg.use_worktree = use_worktree;
+    cfg.max_iterations = max_iterations.unwrap_or(40).clamp(1, 200);
+    cfg.verify = verify
+        .into_iter()
+        .filter(|c| !c.trim().is_empty())
+        .enumerate()
+        .map(|(i, command)| GateConfig {
+            name: format!("verify-{}", i + 1),
+            command,
+            timeout_secs: 900,
+        })
+        .collect();
+    // The harness runs unattended: file tools are sandboxed to the working dir and
+    // dangerous commands are denied; use a worktree for stronger isolation.
+    cfg.policy = ApprovalPolicy::Auto;
+    cfg
+}
+
+/// Mirror live agent progress into the pending assistant message so the UI shows tool calls as they happen.
+fn update_chat_progress(
+    orch: &Orchestrator,
+    chat_id: &str,
+    msg_id: &str,
+    calls: &mut Vec<ToolCallTrace>,
+    last_call: &mut String,
+    ev: &AgentEvent,
+) {
+    let mut line: Option<String> = None;
+    let mut calls_changed = false;
+    match ev {
+        AgentEvent::Iteration { n, max } => line = Some(format!("Iteration {n}/{max}…")),
+        AgentEvent::ToolCall { name, summary } => {
+            *last_call = summary.clone();
+            calls.push(ToolCallTrace {
+                name: name.clone(),
+                summary: summary.clone(),
+            });
+            if calls.len() > 80 {
+                calls.remove(0);
+            }
+            calls_changed = true;
+            line = Some(format!("Running {summary}"));
+        }
+        AgentEvent::ToolResult { ok, summary, .. } => {
+            if let Some(c) = calls.last_mut() {
+                c.summary = format!("{last_call} · {}{summary}", if *ok { "" } else { "✗ " });
+            }
+            calls_changed = true;
+        }
+        AgentEvent::VerifyStart { name, command } => line = Some(format!("Verifying {name}: {command}")),
+        AgentEvent::VerifyResult { name, passed, .. } => {
+            line = Some(format!(
+                "Verification {name} {}",
+                if *passed { "passed" } else { "failed — agent is fixing it" }
+            ))
+        }
+        AgentEvent::Nudge(m) => line = Some(format!("↻ {m}")),
+        _ => return,
+    }
+
+    if let Ok(Some(mut chat)) = orch.store.get_chat(chat_id) {
+        if let Some(m) = chat.messages.iter_mut().find(|m| m.id == msg_id) {
+            if let Some(l) = line {
+                m.content = l;
+            }
+            if calls_changed {
+                m.tool_calls = calls.clone();
+            }
+        }
+        let _ = orch.store.upsert_chat(&chat);
+    }
+}
+
+#[derive(Deserialize)]
+struct AgentRunPayload {
+    goal: String,
+    title: Option<String>,
+    subscription: Option<String>,
+    model: Option<String>,
+    role: Option<String>,
+    repo_path: Option<String>,
+    use_worktree: Option<bool>,
+    verify: Option<Vec<String>>,
+    max_iterations: Option<u32>,
+}
+
+async fn api_create_agent_run(
+    State(st): State<AppState>,
+    Json(body): Json<AgentRunPayload>,
+) -> impl IntoResponse {
+    if body.goal.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "goal must not be empty").into_response();
+    }
+    let repo = body
+        .repo_path
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| st.repo_path.clone());
+    let cfg = make_agent_cfg(
+        body.goal,
+        repo,
+        body.title.filter(|s| !s.trim().is_empty()),
+        body.subscription.filter(|s| !s.trim().is_empty()),
+        body.model.filter(|s| !s.trim().is_empty()),
+        body.role
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "coder".to_string()),
+        body.use_worktree.unwrap_or(false),
+        body.verify.unwrap_or_default(),
+        body.max_iterations,
+    );
+    let rec = match st.orch.new_agent_record(&cfg) {
+        Ok(r) => r,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let orch = st.orch.clone();
+    let rec_for_task = rec.clone();
+    tokio::spawn(async move {
+        let mut noop = |_ev: AgentEvent| {};
+        orch.execute_agent(rec_for_task, cfg, &mut noop, None).await;
+    });
+    (StatusCode::ACCEPTED, Json(json!(rec))).into_response()
 }

@@ -57,6 +57,9 @@ export const api = {
       role?: string;
       use_worktree?: boolean;
       recipe?: string | null;
+      agent?: boolean;
+      verify?: string[];
+      max_iterations?: number;
     }
   ) =>
     req<ChatThread>(`/api/chats/${encodeURIComponent(chatId)}/messages`, {

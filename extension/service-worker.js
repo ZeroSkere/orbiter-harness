@@ -149,6 +149,19 @@ async function pollAndExecuteCommands() {
   }
 }
 
+async function flashActivity(tabId, label, durationMs = 2400) {
+  try {
+    await ensureDomScript(tabId);
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      args: [label, durationMs],
+      func: (msg, ms) => window.__orbiterDom?.showActivity(msg, ms),
+    });
+  } catch {
+    // Ignore restricted chrome:// pages
+  }
+}
+
 async function runBrowserCommand(cmd) {
   const tab = await getActiveTab();
   if (!tab || !tab.id) {
@@ -157,10 +170,23 @@ async function runBrowserCommand(cmd) {
 
   try {
     if (cmd.action === "navigate" && cmd.url) {
+      await flashActivity(tab.id, `Navigating to ${cmd.url}`, 3000);
       await chrome.tabs.update(tab.id, { url: cmd.url });
+      // Show arrival animation once the new page finishes loading
+      const targetTabId = tab.id;
+      const targetUrl = cmd.url;
+      const onLoaded = (updatedId, info) => {
+        if (updatedId === targetTabId && info.status === "complete") {
+          chrome.tabs.onUpdated.removeListener(onLoaded);
+          flashActivity(targetTabId, `Loaded ${targetUrl}`, 2200);
+        }
+      };
+      chrome.tabs.onUpdated.addListener(onLoaded);
+      setTimeout(() => chrome.tabs.onUpdated.removeListener(onLoaded), 12000);
       return { command_id: cmd.id, ok: true, message: `Navigated to ${cmd.url}`, url: cmd.url, finished_at: new Date().toISOString() };
     }
     if (cmd.action === "read_page") {
+      await flashActivity(tab.id, "Reading page context...", 1800);
       const ctx = await extractTabContext(tab.id);
       return {
         command_id: cmd.id,
@@ -202,7 +228,7 @@ async function runBrowserCommand(cmd) {
       const [res] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         args: [cmd.element_id ?? null, cmd.selector ?? null],
-        func: (elId, sel) => window.__orbiterDom.click(elId, sel),
+        func: async (elId, sel) => await window.__orbiterDom.click(elId, sel),
       });
       return {
         command_id: cmd.id,
@@ -216,7 +242,7 @@ async function runBrowserCommand(cmd) {
       const [res] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         args: [cmd.element_id ?? null, cmd.selector ?? null, cmd.text || ""],
-        func: (elId, sel, text) => window.__orbiterDom.type(elId, sel, text),
+        func: async (elId, sel, text) => await window.__orbiterDom.type(elId, sel, text),
       });
       return {
         command_id: cmd.id,
@@ -226,6 +252,7 @@ async function runBrowserCommand(cmd) {
       };
     }
     if (cmd.action === "screenshot") {
+      await flashActivity(tab.id, "Capturing screenshot...", 1200);
       const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 72 });
       return {
         command_id: cmd.id,
@@ -238,6 +265,7 @@ async function runBrowserCommand(cmd) {
       };
     }
     if (cmd.action === "scroll") {
+      await flashActivity(tab.id, `Scrolling ${cmd.delta_y || 500}px...`, 1600);
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         args: [cmd.delta_y || 500],

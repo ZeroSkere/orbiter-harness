@@ -7,13 +7,47 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::process::Command;
 
-fn ls_env() -> Option<(String, String)> {
-    let addr = std::env::var("ANTIGRAVITY_LS_ADDRESS").ok()?;
-    let csrf = std::env::var("ANTIGRAVITY_CSRF_TOKEN").ok()?;
-    if addr.trim().is_empty() || csrf.trim().is_empty() {
+fn ls_session_file() -> Option<std::path::PathBuf> {
+    dirs::home_dir().map(|h| h.join(".orbiter-harness").join("ls_session.json"))
+}
+
+fn save_ls_session(addr: &str, csrf: &str) {
+    if let Some(path) = ls_session_file() {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let payload = json!({
+            "address": addr,
+            "csrf_token": csrf,
+            "updated_at": chrono::Utc::now().to_rfc3339(),
+        });
+        let _ = std::fs::write(path, payload.to_string());
+    }
+}
+
+fn load_saved_ls_session() -> Option<(String, String)> {
+    let path = ls_session_file()?;
+    let raw = std::fs::read_to_string(path).ok()?;
+    let v: Value = serde_json::from_str(&raw).ok()?;
+    let addr = v.get("address")?.as_str()?.trim().to_string();
+    let csrf = v.get("csrf_token")?.as_str()?.trim().to_string();
+    if addr.is_empty() || csrf.is_empty() {
         return None;
     }
     Some((addr, csrf))
+}
+
+fn ls_env() -> Option<(String, String)> {
+    if let (Ok(addr), Ok(csrf)) = (
+        std::env::var("ANTIGRAVITY_LS_ADDRESS"),
+        std::env::var("ANTIGRAVITY_CSRF_TOKEN"),
+    ) {
+        if !addr.trim().is_empty() && !csrf.trim().is_empty() {
+            save_ls_session(&addr, &csrf);
+            return Some((addr, csrf));
+        }
+    }
+    load_saved_ls_session()
 }
 
 pub async fn list_ls_conversations(page_size: u32) -> Vec<Value> {

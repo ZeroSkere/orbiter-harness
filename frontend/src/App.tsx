@@ -44,6 +44,8 @@ export default function App() {
   const [role, setRole] = useState("coder");
   const [recipe, setRecipe] = useState("");
   const [useWorktree, setUseWorktree] = useState(false);
+  const [agentMode, setAgentMode] = useState(true);
+  const [verifyCmd, setVerifyCmd] = useState("");
   const [sending, setSending] = useState(false);
 
   const [linkSubOpen, setLinkSubOpen] = useState(false);
@@ -172,6 +174,8 @@ export default function App() {
           role,
           recipe: recipe || null,
           use_worktree: useWorktree,
+          agent: agentMode,
+          verify: agentMode && verifyCmd.trim() ? [verifyCmd.trim()] : undefined,
         });
         setView("chat");
         await refreshAll();
@@ -181,7 +185,7 @@ export default function App() {
         setSending(false);
       }
     },
-    [prompt, sending, activeChatId, selectedSub, model, role, recipe, useWorktree, refreshAll]
+    [prompt, sending, activeChatId, selectedSub, model, role, recipe, useWorktree, agentMode, verifyCmd, refreshAll]
   );
 
   // Keyboard shortcuts
@@ -384,6 +388,10 @@ export default function App() {
               onSelectRecipe={setRecipe}
               useWorktree={useWorktree}
               onToggleWorktree={setUseWorktree}
+              agentMode={agentMode}
+              onToggleAgentMode={setAgentMode}
+              verifyCmd={verifyCmd}
+              onChangeVerifyCmd={setVerifyCmd}
               sending={sending}
             />
           </>

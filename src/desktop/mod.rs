@@ -1,3 +1,5 @@
+mod tray;
+
 use anyhow::Result;
 use serde::Deserialize;
 use std::sync::mpsc::{self, Sender};
@@ -5,6 +7,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
+use tray::TrayAction;
 use wry::dpi::{LogicalPosition, LogicalSize as WrySize};
 use wry::{Rect, WebView, WebViewBuilder};
 
@@ -23,36 +26,46 @@ pub struct NativeBrowserCmd {
     pub height: f64,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum DesktopEvent {
+    BrowserCmd,
+    Tray(TrayAction),
+}
+
 #[derive(Clone)]
 pub struct DesktopBridge {
     tx: Sender<NativeBrowserCmd>,
-    proxy: EventLoopProxy<()>,
+    proxy: EventLoopProxy<DesktopEvent>,
 }
 
 impl DesktopBridge {
     pub fn send(&self, cmd: NativeBrowserCmd) {
         let _ = self.tx.send(cmd);
-        let _ = self.proxy.send_event(());
+        let _ = self.proxy.send_event(DesktopEvent::BrowserCmd);
     }
 }
 
 /// Launch the 100% native Rust desktop window backed by Windows WebView2 (zero Electron),
-/// with support for a real native Chromium child WebView docked inside the Browser pane.
-pub fn launch_native_window_with_bridge<F>(start_server: F) -> Result<()>
+/// with a native Windows System Tray icon so closing the window hides Orbiter Harness
+/// to the background while keeping the local server & Chrome extension bridge running.
+pub fn launch_native_window_with_bridge<F>(start_hidden: bool, start_server: F) -> Result<()>
 where
     F: FnOnce(Option<DesktopBridge>) -> Result<String>,
 {
-    let event_loop = EventLoopBuilder::<()>::with_user_event().build();
+    let event_loop = EventLoopBuilder::<DesktopEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    let tray_proxy = event_loop.create_proxy();
     let (tx, rx) = mpsc::channel::<NativeBrowserCmd>();
 
     let bridge = DesktopBridge { tx, proxy };
     let url = start_server(Some(bridge))?;
+    let url_for_tray = url.clone();
 
     let window = WindowBuilder::new()
         .with_title("Orbiter Harness — Antigravity AI Harness")
         .with_inner_size(LogicalSize::new(1240.0, 780.0))
         .with_min_inner_size(LogicalSize::new(680.0, 520.0))
+        .with_visible(!start_hidden)
         .build(&event_loop)?;
 
     let _main_webview = WebViewBuilder::new()
@@ -60,12 +73,45 @@ where
         .with_devtools(cfg!(debug_assertions))
         .build(&window)?;
 
+    tray::spawn_tray(
+        format!("Orbiter Harness — Running ({url_for_tray})"),
+        move |action| {
+            let _ = tray_proxy.send_event(DesktopEvent::Tray(action));
+        },
+    );
+
+    let mut is_visible = !start_hidden;
     let mut browser_child: Option<WebView> = None;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
-            Event::UserEvent(()) => {
+            Event::UserEvent(DesktopEvent::Tray(action)) => match action {
+                TrayAction::ShowWindow => {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_focus();
+                    is_visible = true;
+                }
+                TrayAction::ToggleWindow => {
+                    if is_visible {
+                        window.set_visible(false);
+                        is_visible = false;
+                    } else {
+                        window.set_visible(true);
+                        window.set_minimized(false);
+                        window.set_focus();
+                        is_visible = true;
+                    }
+                }
+                TrayAction::OpenInBrowser => {
+                    let _ = open::that(&url_for_tray);
+                }
+                TrayAction::Quit => {
+                    *control_flow = ControlFlow::Exit;
+                }
+            },
+            Event::UserEvent(DesktopEvent::BrowserCmd) => {
                 while let Ok(cmd) = rx.try_recv() {
                     let rect = Rect {
                         position: LogicalPosition::new(cmd.x.max(0.0), cmd.y.max(0.0)).into(),
@@ -123,7 +169,9 @@ where
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                *control_flow = ControlFlow::Exit;
+                // Hide to Windows System Tray instead of quitting (just like Antigravity)
+                window.set_visible(false);
+                is_visible = false;
             }
             _ => {}
         }

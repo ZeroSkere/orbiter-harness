@@ -1,4 +1,4 @@
-import { ArrowUp, GitBranch, Square } from "lucide-react";
+import { ArrowUp, Bot, GitBranch, Square } from "lucide-react";
 import type { ProfileSnapshot, RecipeConfig } from "../lib/types";
 
 interface CommandComposerProps {
@@ -19,6 +19,10 @@ interface CommandComposerProps {
   onSelectRecipe: (v: string) => void;
   useWorktree: boolean;
   onToggleWorktree: (v: boolean) => void;
+  agentMode: boolean;
+  onToggleAgentMode: (v: boolean) => void;
+  verifyCmd: string;
+  onChangeVerifyCmd: (v: string) => void;
   sending: boolean;
 }
 
@@ -43,6 +47,10 @@ export function CommandComposer({
   onSelectRecipe,
   useWorktree,
   onToggleWorktree,
+  agentMode,
+  onToggleAgentMode,
+  verifyCmd,
+  onChangeVerifyCmd,
   sending,
 }: CommandComposerProps) {
   return (
@@ -64,9 +72,28 @@ export function CommandComposer({
               onSend();
             }
           }}
-          placeholder="Instruct ORBITER, orchestrate a worktree task, or run /compact…"
+          placeholder={
+            agentMode
+              ? "Give ORBITER a coding goal — it will read/edit files, run checks, and loop until done…"
+              : "Instruct ORBITER, orchestrate a worktree task, or run /compact…"
+          }
           className="max-h-36 w-full resize-none bg-transparent px-1.5 py-0.5 text-[13.5px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
         />
+
+        {agentMode && (
+          <div className="mt-1.5 flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-muted)] bg-[var(--bg-canvas)] px-2 py-1">
+            <span className="shrink-0 font-mono text-[10.5px] text-[var(--accent)]">
+              until passes
+            </span>
+            <input
+              type="text"
+              value={verifyCmd}
+              onChange={(e) => onChangeVerifyCmd(e.target.value)}
+              placeholder="Optional verification command (e.g. cargo test, npm run build)"
+              className="w-full bg-transparent font-mono text-[11.5px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
+            />
+          </div>
+        )}
 
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--border-muted)] pt-2">
           {/* Grouped Routing & Execution Controls */}
@@ -128,6 +155,20 @@ export function CommandComposer({
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={() => onToggleAgentMode(!agentMode)}
+              title="Autonomous coding-agent loop: reads/edits files, runs commands, and keeps working until verified done"
+              className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border px-2 text-[11.5px] transition ${
+                agentMode
+                  ? "border-[var(--accent-border)] bg-[var(--accent-muted)] text-[var(--accent)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-tertiary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Bot className="h-3 w-3" />
+              <span>Agent Loop</span>
+            </button>
 
             <button
               type="button"

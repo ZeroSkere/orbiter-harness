@@ -95,7 +95,7 @@ impl Orchestrator {
         self.events_tx.subscribe()
     }
 
-    fn emit(&self, run_id: &str, kind: &str, message: &str, status: Option<&str>) {
+    pub(crate) fn emit(&self, run_id: &str, kind: &str, message: &str, status: Option<&str>) {
         let _ = self.store.append_event(run_id, kind, message);
         let _ = self.events_tx.send(LiveEvent {
             run_id: run_id.to_string(),
@@ -104,6 +104,20 @@ impl Orchestrator {
             status: status.map(String::from),
             timestamp: Utc::now().to_rfc3339(),
         });
+    }
+
+    /// Register a cancellation channel for a run (used by the agent loop so Abort / kill-switch work).
+    pub(crate) fn register_cancel(&self, run_id: &str) -> watch::Receiver<bool> {
+        let (tx, rx) = watch::channel(false);
+        self.active_cancels
+            .lock()
+            .unwrap()
+            .insert(run_id.to_string(), tx);
+        rx
+    }
+
+    pub(crate) fn clear_cancel(&self, run_id: &str) {
+        self.active_cancels.lock().unwrap().remove(run_id);
     }
 
     pub fn abort_run(&self, run_id: &str) -> bool {
