@@ -1,12 +1,25 @@
 [package]
 name = "orbiter-harness"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
-description = "100% Rust multi-subscription agent orchestrator and harness optimized for Google Antigravity — CLI, native WebView2 desktop app, git worktree swarm, and MCP server in one binary."
+default-run = "orbiter-harness"
+description = "100% Rust autonomous coding-agent CLI, multi-subscription desktop harness, git worktree swarm & Chrome bridge for Google Antigravity."
 license = "MIT"
 repository = "https://github.com/ZeroSkere/orbiter-harness"
 keywords = ["antigravity", "agents", "orchestrator", "mcp", "rust"]
 categories = ["command-line-utilities", "development-tools"]
+
+[features]
+default = []
+bundle-setup = []
+
+[[bin]]
+name = "orbiter-harness"
+path = "src/main.rs"
+
+[[bin]]
+name = "orbiter-harness-setup"
+path = "src/bin/setup.rs"
 
 [dependencies]
 anyhow = "1"

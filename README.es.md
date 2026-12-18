@@ -1,123 +1,123 @@
 <p align="center">
-  <img src="assets/orbiter-harness-banner-es.jpg" alt="Orbiter Harness — Orquestador de Agentes Multi-Suscripción 100% en Rust para Antigravity" width="760">
+  <img src="assets/orbiter-harness-banner-es.jpg" alt="Orbiter Harness — Agente de Código CLI y Orquestador Multi-Suscripción para Antigravity" width="760">
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Licencia: MIT"></a>
-  <img src="https://img.shields.io/badge/Rust-nativo%203.5%20MB-F97316?logo=rust&logoColor=white" alt="Rust 3.5 MB">
-  <img src="https://img.shields.io/badge/Desktop-WebView2%20(Cero%20Electron)-111827" alt="WebView2 Nativo">
-  <img src="https://img.shields.io/badge/MCP-Stdio%20JSON--RPC%202.0-111827" alt="MCP Stdio">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-blue.svg" alt="Licencia: MIT"></a>
+  <img src="https://img.shields.io/badge/versi%C3%B3n-v0.6.0-6489F5" alt="v0.6.0">
+  <img src="https://img.shields.io/badge/Rust-100%25%20Nativo-F97316?logo=rust&logoColor=white" alt="Rust Nativo">
+  <img src="https://img.shields.io/badge/Escritorio-WebView2%20%2B%20System%20Tray-181C22" alt="WebView2 + System Tray">
+  <img src="https://img.shields.io/badge/Agente-Bucle%20Persistente-25D366" alt="Bucle Persistente">
 </p>
 
 <p align="center">
-  <b>Orquestador de agentes y harness multi-suscripción 100% en Rust — diseñado y optimizado para Google Antigravity, y también compatible con Codex CLI, Claude Code y OpenCode.</b>
+  <b>Agente de Código Autónomo en CLI, Bucles Persistentes con Verificación, Harness de Escritorio Multi-Suscripción (en Bandeja del Sistema) y Extensión de Chrome 100% en Rust — optimizado para Google Antigravity y compatible con Gemini API, OpenAI, Anthropic, Codex CLI, Claude Code y OpenCode.</b>
 </p>
 
 <p align="center">
   <a href="README.md">English</a> · <b>Español</b>
 </p>
 
-Inspirado en [**Orbiter**](https://github.com/ZeroSkere/orbiter) (motor nativo de computer-use en Rust ultraligero para Antigravity), **Orbiter Harness** aplica la misma ingeniería sin bloat a la **orquestación paralela de agentes**: un único binario compilado en Rust de **~3.5 MB** que incluye **CLI**, **app de escritorio nativa (`tao` + `wry` WebView2)** y **servidor MCP Stdio** — añadiendo capacidades que la app estándar de Antigravity no tiene.
+Parte del [**Ecosistema Orbiter**](https://github.com/ZeroSkere/orbiter) (junto a [**Orbiter**](https://github.com/ZeroSkere/orbiter), el motor nativo de computer-use en Rust), **Orbiter Harness** unifica en un solo binario compilado en Rust:
+1. **Agente de Código Autónomo en CLI (`orbiter`)** — Interfaz interactiva estilo Hermes desde cualquier terminal con herramientas reales sobre archivos (`list_dir`, `read_file`, `search`, `write_file`, `edit_file`, `run_command`) y **bucles persistentes** que siguen iterando y corrigiendo hasta que tus pruebas/verificaciones (`--verify` / `--until`) pasen realmente.
+2. **App de Escritorio Nativa + Bandeja del Sistema (`orbiter app --background`)** — Cero Electron (`tao` + `wry` WebView2), con el sistema de diseño permanente **ORBITER**, navegador Chromium nativo integrado, pool multi-suscripción con failover automático y enjambres en `git worktree` aislados.
+3. **Extensión de Chrome / Edge (Manifest V3)** — Side Panel con dictado por voz, mapeo DOM Set-of-Marks `[1..N]` y animación en vivo de aura + cursor orbital sobre la página.
+4. **Servidor MCP Stdio (`orbiter mcp`)** — 9 herramientas listas para Antigravity, Codex CLI, Claude Code y OpenCode.
 
-## Qué añade Orbiter Harness frente a la app estándar de Antigravity
+---
 
-| Capacidad | App estándar de Antigravity | **Orbiter Harness (Rust)** |
-| :--- | :---: | :---: |
-| **Pool Multi-Suscripción Simultáneo** | 1 cuenta activa por sesión | Combina múltiples perfiles oficiales de `agy` (Personal Ultra + Workspace Team + GCP PAYG), `ConversationService` local de Antigravity, claves BYOK (Gemini/OpenAI/Anthropic), Ollama, Codex CLI, Claude Code y OpenCode |
-| **Failover Automático por Cuota / 429** | Se detiene al alcanzar el límite | Temporizador de cooldown automático + cambio inmediato a la siguiente suscripción sana |
-| **Enrutamiento por Rol y Balanceo** | Cambio manual de modelo | Enruta tareas de `planner`, `coder` y `reviewer` a suscripciones dedicadas, o reparte carga con `least-loaded` / `round-robin` |
-| **Swarms en `git worktree` Aislados** | Gestión manual del repo | Lanza workers en paralelo en ramas aisladas `.orbiter-worktrees/*` con visor de diff, merge en 1 clic y limpieza |
-| **Verification Gates Deterministas** | Solo verificación por prompt | Ejecuta gates reales (`cargo test`, `npm test`, linters) con bucle acotado de auto-reparación si fallan |
-| **Huella Nativa Cero Electron** | Electron (~500+ MB RAM) | Binario 100% Rust (~3.5 MB) + WebView2 nativo (~35 MB RAM), HTML/CSS/JS vanilla embebido al compilar |
-| **Interfaz Limpia y Anti-Slop** | — | Diseñada con **Modern Web Guidance**: `color-scheme` + `light-dark()`, `<dialog closedby="any">`, Popover API, `@starting-style` y tablas responsivas con `@container` |
-| **Detección Nativa de Orbiter CUA** | Herramienta separada | Detecta automáticamente `orbiter.exe` para flujos híbridos de código + automatización de escritorio |
+## Instalación (1 Comando o Instalador `.exe` Portable)
 
-> **Solo autenticación oficial:** Los perfiles multi-suscripción utilizan directorios aislados oficiales de CLI (`~/.orbiter-harness/profiles/<nombre>`), el `ConversationService` local documentado de Antigravity y claves API guardadas de forma segura en el Administrador de Credenciales de Windows mediante Win32 `CredWriteW`/`CredReadW` (nunca en texto plano en `config.toml`).
-
-## Inicio Rápido
-
-### Compilar desde el Código Fuente (Rust)
-
+### Windows — Instalación en 1 Comando (CLI + App de Escritorio + Bandeja)
 ```powershell
+irm https://raw.githubusercontent.com/ZeroSkere/orbiter-harness/main/install.ps1 | iex
+```
+O descarga y haz doble clic en **`orbiter-harness-setup-windows-x64.exe`** (o el `.zip` portable) desde [**GitHub Releases**](https://github.com/ZeroSkere/orbiter-harness/releases/latest).
+
+### macOS y Linux — Instalación Portable en 1 Comando
+```sh
+curl -fsSL https://raw.githubusercontent.com/ZeroSkere/orbiter-harness/main/install.sh | sh
+```
+
+### Compilar desde el Código Fuente (Cualquier Plataforma con Rust)
+```sh
 git clone https://github.com/ZeroSkere/orbiter-harness.git
 cd orbiter-harness
 cargo build --release --locked
 ```
 
-### Abrir la App Nativa de Escritorio en Rust
+---
 
-```powershell
-orbiter-harness app
+## Agente de Código Autónomo y Bucles Persistentes
+
+Abre **cualquier CMD, PowerShell o terminal** y ejecuta:
+
+```sh
+# Abre el agente de código interactivo estilo Hermes
+orbiter
+
+# Ejecuta una tarea de código con verificación obligatoria
+orbiter code "Añade pruebas unitarias al middleware de auth" --verify "cargo test"
+
+# Bucle persistente: no termina hasta que el comando pase
+orbiter loop "Corrige todos los tests y errores de lint" --until "cargo test" --worktree
+
+# Pregunta rápida directa desde la terminal
+orbiter ask explicame la arquitectura de este repositorio
+
+# Controla tu pestaña activa de Chrome desde la CLI
+orbiter browser https://github.com
+orbiter browser dom
+orbiter browser shot
+
+# Tarjeta de estado en vivo (Antigravity LS, servidor Tray, Chrome, suscripciones)
+orbiter status
 ```
 
-*(O ejecuta `orbiter-harness web --open` para abrir la misma interfaz en tu navegador en `http://127.0.0.1:4747`.)*
+Dentro del chat interactivo (`orbiter`), usa comandos slash:
+- `/agent [on|off]` — Activa/desactiva el modo agente autónomo con bucle para cada mensaje.
+- `/code <meta>` / `/loop <meta>` — Ejecuta un bucle de código sobre una meta puntual.
+- `/verify <cmd>` — Exige que `<cmd>` pase antes de aceptar que la tarea terminó (`done`).
+- `/approve auto|ask|ro` — Política de aprobación (preguntar antes de comandos, automático o solo lectura).
+- `/model <pro|flash|...>`, `/sub <nombre|auto>`, `/role <coder|planner|reviewer>`, `/pool`, `/worktree`, `/browser <url>`, `/dom`, `/shot`, `/status`, `/compact`, `/help`, `/exit`.
 
-### Configurar Múltiples Suscripciones a la Vez
+---
 
-```powershell
-# 1. Añadir perfiles aislados de Antigravity CLI (Personal Ultra + Workspace Team)
-orbiter-harness pool add agy-personal --provider agy-profile --model pro --roles planner,coder --priority 1
-orbiter-harness pool add agy-work     --provider agy-profile --model flash --roles coder,reviewer --priority 2
+## Qué Añade Orbiter Harness Frente a la App Estándar de Antigravity
 
-# 2. Añadir respaldo Gemini API BYOK (clave guardada en Windows Credential Manager)
-orbiter-harness pool add gemini-byok  --provider gemini-api --model gemini-2.5-pro --roles any --priority 10
-orbiter-harness pool set-key gemini-byok "<TU_GEMINI_API_KEY>"
+| Capacidad | App Estándar de Antigravity | **Orbiter Harness (Rust)** |
+| :--- | :---: | :---: |
+| **Agente de Código CLI (`orbiter`)** | Solo en el IDE | Ejecuta `orbiter` en cualquier CMD/PowerShell/macOS/Linux con bucles persistentes `--until` |
+| **Pool Multi-Suscripción Simultáneo** | Una sola cuenta | Combina múltiples perfiles `agy`, Antigravity LS local, claves BYOK (Gemini/OpenAI/Anthropic en Windows Credential Manager), Ollama, Codex CLI, Claude Code y OpenCode |
+| **Failover Automático por Cuota / 429** | Se detiene al límite | Cooldown automático + salto instantáneo a la siguiente suscripción sana |
+| **Enjambres en `git worktree` Aislados** | Manual | Lanza agentes en paralelo en ramas `.orbiter-worktrees/*` con diff, merge en 1 clic y limpieza |
+| **Modo Segundo Plano (System Tray)** | Integrado | Icono nativo Win32 en la bandeja (`orbiter app --background`): cerrar la ventana la oculta manteniendo vivo el servidor y la extensión de Chrome |
+| **Extensión de Chrome con Animación** | Integrado | Side Panel MV3 con Set-of-Marks `[1..N]`, voz y aura/cursor orbital en vivo sobre la pestaña |
+| **Huella Nativa Sin Electron** | Electron (~500+ MB RAM) | Binario único en Rust (~4 MB) + WebView2 nativo (~35 MB RAM) |
 
-# 3. Añadir OpenAI / OpenRouter / Ollama local o agentes CLI (codex / claude / opencode)
-orbiter-harness pool add codex-cli    --provider cli-agent --command codex --roles coder --priority 5
+---
 
-# 4. Comprobar salud y latencia de todas las suscripciones en paralelo
-orbiter-harness pool test
-```
-
-### Ejecutar Tareas Individuales o Swarms Paralelos en Worktrees
-
-```powershell
-# Ejecutar una tarea en Antigravity (Gemini 4 Neon / nivel pro)
-orbiter-harness run "Audita el middleware de auth y añade pruebas de regresión" --role planner --model pro --worktree --recipe rust-verify
-
-# Lanzar un swarm paralelo usando todas las suscripciones activas en git worktrees aislados
-orbiter-harness swarm examples/swarm.toml --worktrees
-
-# Inspeccionar, fusionar y limpiar worktrees
-orbiter-harness worktree list
-orbiter-harness worktree merge orbiter/a1b2c3d4-add-unit-tests
-```
-
-## Herramientas MCP (6 Herramientas Compactas para Antigravity)
-
-Copia `antigravity-plugin/` y `orbiter-harness.exe` en `~/.gemini/config/plugins/orbiter-harness/` (o ejecuta `install.ps1` cuando publiques un release) para exponer:
-
-- `pool_status` — Inspecciona todas las suscripciones, carga activa, cooldowns y estrategia de enrutamiento.
-- `spawn_task` — Despacha una tarea mediante el router multi-suscripción con failover (con `use_worktree` y `recipe` opcionales).
-- `spawn_swarm` — Lanza N tareas en paralelo entre todas las suscripciones sanas en ramas `git worktree` aisladas.
-- `task_status` — Consulta estado en vivo, telemetría de tokens, resultado de gates y salida.
-- `worktree_diff` — Inspecciona el `git diff` de una rama aislada antes de fusionar.
-- `abort_run` — Detiene un worker específico o dispara el freno de emergencia global.
-- `browser_read` — Lee el estado de la pestaña activa de Chromium (URL, título, selección y texto visible) desde la extensión de Orbiter Harness.
-- `browser_act` — Envía acciones en vivo (`navigate`, `read_page`, `click`, `type`, `scroll`, `screenshot`) a la extensión conectada.
-
-## Navegador Integrado Chromium y Extensión de Chrome (Manifest V3)
-
-Orbiter Harness incluye una pestaña **Browser** integrada dentro de la app nativa WebView2 y una **Extensión de Chrome/Edge Manifest V3 (`extension/`)** con **Side Panel** nativo (al estilo de la extensión de Claude):
-
-1. Inicia `orbiter-harness app` (o `orbiter-harness web`).
-2. Abre `chrome://extensions` (o `edge://extensions`), activa el **Modo de desarrollador**, haz clic en **Cargar descomprimida** y selecciona la carpeta `extension/`.
-3. Haz clic en el icono de **Orbiter Harness** para abrir el Side Panel junto a cualquier web, adjuntar contenido/capturas al chat multi-suscripción o permitir que los agentes controlen la pestaña mediante `browser_read` / `browser_act`.
-
-## Referencia CLI
+## Pool Multi-Suscripción y Enjambres
 
 ```powershell
-orbiter-harness app                # Abre la app nativa de escritorio en Rust (WebView2)
-orbiter-harness web --port 4747    # Sirve la interfaz web y stream SSE en local
-orbiter-harness doctor             # Verifica Antigravity LS, Orbiter CUA, git y suscripciones
-orbiter-harness pool list / test   # Lista o verifica todas las suscripciones en paralelo
-orbiter-harness run "<prompt>"     # Ejecuta una tarea con failover y worktree/gate opcional
-orbiter-harness swarm <file.toml>  # Ejecuta tareas en paralelo en git worktrees aislados
-orbiter-harness worktree list      # Lista, inspecciona diff, fusiona o elimina worktrees
-orbiter-harness mcp                # Inicia el servidor MCP Stdio (JSON-RPC 2.0)
+# Añade perfiles aislados de Antigravity y respaldos por API
+orbiter pool add agy-personal --provider agy-profile --model pro --roles planner,coder --priority 1
+orbiter pool add gemini-byok  --provider gemini-api  --model gemini-2.5-pro --roles any --priority 10
+orbiter pool set-key gemini-byok "<TU_GEMINI_API_KEY>"
+orbiter pool test
+
+# Lanza un enjambre paralelo en worktrees aislados
+orbiter swarm examples/swarm.toml --worktrees
 ```
+
+## Extensión de Chrome / Edge (Manifest V3)
+1. Descarga `orbiter-harness-extension-v0.6.0.zip` desde Releases (o usa la carpeta `extension/`).
+2. Abre `chrome://extensions`, activa el **Modo de desarrollador** y cárgala descomprimida.
+3. Haz clic en el icono de **Orbiter Harness** para abrir el Side Panel — se conecta automáticamente al servidor en segundo plano (`http://127.0.0.1:4747`).
+
+## Ecosistema Orbiter
+- [**Orbiter**](https://github.com/ZeroSkere/orbiter) — Motor nativo en Rust de ultra baja latencia para computer-use (control del SO, ventanas, árbol UI y pantalla).
+- [**Orbiter Harness**](https://github.com/ZeroSkere/orbiter-harness) — Agente de código autónomo en CLI, bucles persistentes con verificación, harness multi-suscripción y extensión de Chrome.
 
 ## Licencia
-
-MIT — ver [LICENSE](LICENSE).
+MIT — consulta [LICENSE](LICENSE).

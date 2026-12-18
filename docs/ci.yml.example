@@ -1,23 +1,56 @@
-name: CI
+name: Release Cross-Platform Binaries
 
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags:
+      - "v*"
+  workflow_dispatch:
 
 jobs:
-  build-and-test:
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: orbiter-harness-windows-x64.exe
+            setup: true
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset: orbiter-harness-macos-arm64
+            setup: false
+          - os: macos-13
+            target: x86_64-apple-darwin
+            asset: orbiter-harness-macos-x64
+            setup: false
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset: orbiter-harness-linux-x64
+            setup: false
+
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci && npm run build
+        working-directory: frontend
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Run unit tests
-        run: cargo test --locked
-      - name: Build release binary
-        run: cargo build --release
-      - name: Upload Windows x64 artifact
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install Linux WebKit deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
+      - name: Build orbiter-harness
+        run: cargo build --release --locked --bin orbiter-harness --target ${{ matrix.target }}
+      - name: Build Windows setup installer
+        if: matrix.setup
+        run: cargo build --release --locked --bin orbiter-harness-setup --features bundle-setup --target ${{ matrix.target }}
+      - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: orbiter-harness-windows-x64
-          path: target/release/orbiter-harness.exe
+          name: ${{ matrix.asset }}
+          path: |
+            target/${{ matrix.target }}/release/orbiter-harness*
